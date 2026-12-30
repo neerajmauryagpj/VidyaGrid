@@ -1,0 +1,44 @@
+project_id = "zmmwzedxjpqpztkfsmdv"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[auth]
+enabled = true
+site_url = "vidyagrid://"
+additional_redirect_urls = ["https://localhost:3000", "vidyagrid://auth/callback"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+enable_signup = true
+
+[auth.email]
+enabled = true
+enable_confirmations = true
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[functions.create-user]
+verify_jwt = true
+
+[functions.send-notification]
+verify_jwt = true
+
+[functions.verify-payment]
+verify_jwt = false
+
+[functions.generate-receipt]
+verify_jwt = true
+
+[functions.generate-report]
+verify_jwt = true

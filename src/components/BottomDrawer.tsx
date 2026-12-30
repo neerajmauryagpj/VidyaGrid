@@ -1,0 +1,307 @@
+import React from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pencil, Plus, Trash2 } from 'lucide-react-native';
+import {
+  Alert as HeroAlert,
+  Button as HeroButton,
+  Card as HeroCard,
+  CloseButton,
+  Separator,
+  Spinner,
+} from 'heroui-native';
+
+/**
+ * Consistent top header bar for every ERP module (backed by HeroUI Card + Button):
+ * title + subtitle/count on the left, primary Create button on the top-right.
+ */
+export function ModuleTopBar({
+  title,
+  subtitle,
+  actionLabel,
+  onAction,
+  secondaryActionLabel,
+  onSecondaryAction,
+  hideAction = false,
+}: {
+  title: string;
+  subtitle?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
+  hideAction?: boolean;
+}) {
+  return (
+    <HeroCard className="mb-4 flex-row flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200/80 bg-surface p-3.5">
+      <View className="min-w-[140px] flex-1 pr-2">
+        <Text className="text-base font-extrabold text-slate-900" numberOfLines={1}>
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text className="mt-0.5 text-xs text-slate-500" numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+
+      <View className="flex-row items-center gap-2">
+        {secondaryActionLabel && onSecondaryAction ? (
+          <HeroButton
+            onPress={onSecondaryAction}
+            variant="secondary"
+            feedbackVariant="scale"
+            size="sm"
+            className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3"
+          >
+            <Plus size={15} color="#334155" />
+            <HeroButton.Label className="ml-1 text-xs font-bold text-slate-700">
+              {secondaryActionLabel}
+            </HeroButton.Label>
+          </HeroButton>
+        ) : null}
+
+        {!hideAction && actionLabel && onAction ? (
+          <HeroButton
+            onPress={onAction}
+            variant="primary"
+            feedbackVariant="scale"
+            size="sm"
+            accessibilityLabel={actionLabel}
+            className="min-h-[40px] rounded-xl px-3.5"
+          >
+            <Plus size={16} color="#FFFFFF" />
+            <HeroButton.Label className="ml-1 text-xs font-bold text-white">
+              {actionLabel}
+            </HeroButton.Label>
+          </HeroButton>
+        ) : null}
+      </View>
+    </HeroCard>
+  );
+}
+
+/**
+ * Reusable slide-up Bottom Drawer sheet for create, edit, and detail workflows.
+ * Styled with HeroUI Native CloseButton, Alert, and Separator.
+ */
+export function BottomDrawer({
+  visible,
+  title,
+  subtitle,
+  onClose,
+  children,
+  footer,
+  error,
+  maxHeightPct = '88%',
+}: {
+  visible: boolean;
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  error?: string | null;
+  maxHeightPct?: `${number}%`;
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
+      >
+        <Pressable
+          onPress={onClose}
+          className="flex-1 items-center justify-end bg-slate-900/50"
+        >
+          <Pressable
+            onPress={() => {}}
+            className="w-full max-w-xl rounded-t-3xl bg-white"
+            style={{ maxHeight: maxHeightPct }}
+          >
+            {/* Drag Handle */}
+            <View className="items-center pb-1 pt-2.5">
+              <View className="h-1.5 w-11 rounded-full bg-slate-300" />
+            </View>
+
+            {/* Drawer Header */}
+            <View className="flex-row items-center justify-between px-5 pb-3 pt-1">
+              <View className="flex-1 pr-3">
+                <Text className="text-lg font-extrabold text-slate-900" numberOfLines={1}>
+                  {title}
+                </Text>
+                {subtitle ? (
+                  <Text className="mt-0.5 text-xs text-slate-500" numberOfLines={2}>
+                    {subtitle}
+                  </Text>
+                ) : null}
+              </View>
+              <CloseButton feedbackVariant="scale" onPress={onClose} accessibilityLabel="Close drawer" />
+            </View>
+
+            <Separator />
+
+            {/* Optional Error Banner (HeroUI Alert) */}
+            {error ? (
+              <View className="mx-5 mt-3">
+                <HeroAlert status="danger" className="rounded-xl border border-red-200 bg-red-50">
+                  <HeroAlert.Indicator />
+                  <HeroAlert.Content>
+                    <HeroAlert.Description className="text-xs font-semibold text-red-700">
+                      {error}
+                    </HeroAlert.Description>
+                  </HeroAlert.Content>
+                </HeroAlert>
+              </View>
+            ) : null}
+
+            {/* Scrollable Body */}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                paddingHorizontal: 20,
+                paddingTop: 16,
+                paddingBottom: footer ? 12 : 28,
+              }}
+            >
+              {children}
+            </ScrollView>
+
+            {/* Optional Sticky Footer */}
+            {footer ? (
+              <SafeAreaView edges={['bottom']} className="bg-white">
+                <Separator />
+                <View className="px-5 pb-4 pt-3">{footer}</View>
+              </SafeAreaView>
+            ) : (
+              <SafeAreaView edges={['bottom']} />
+            )}
+          </Pressable>
+        </Pressable>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+/**
+ * Consistent Edit + Delete action buttons (backed by HeroUI Native Button).
+ */
+export function RowActions({
+  onEdit,
+  onDelete,
+  editLabel = 'Edit',
+  deleteDisabled = false,
+  compact = false,
+}: {
+  onEdit?: () => void;
+  onDelete?: () => void;
+  editLabel?: string;
+  deleteDisabled?: boolean;
+  compact?: boolean;
+}) {
+  if (!onEdit && !onDelete) return null;
+  return (
+    <View className="flex-row items-center gap-1.5">
+      {onEdit ? (
+        <HeroButton
+          onPress={onEdit}
+          variant="secondary"
+          feedbackVariant="scale"
+          size="sm"
+          isIconOnly={compact}
+          accessibilityLabel={editLabel}
+          className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5"
+        >
+          <Pencil size={13} color="#4338CA" />
+          {!compact ? (
+            <HeroButton.Label className="ml-1 text-[11px] font-bold text-indigo-700">
+              {editLabel}
+            </HeroButton.Label>
+          ) : null}
+        </HeroButton>
+      ) : null}
+
+      {onDelete && !deleteDisabled ? (
+        <HeroButton
+          onPress={onDelete}
+          variant="danger-soft"
+          feedbackVariant="scale"
+          size="sm"
+          isIconOnly={compact}
+          accessibilityLabel="Delete"
+          className="rounded-lg border border-red-200 px-2.5"
+        >
+          <Trash2 size={13} color="#DC2626" />
+          {!compact ? (
+            <HeroButton.Label className="ml-1 text-[11px] font-bold text-red-700">
+              Delete
+            </HeroButton.Label>
+          ) : null}
+        </HeroButton>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Reusable pagination footer (backed by HeroUI Native Button + Spinner).
+ */
+export function LoadMoreBar({
+  shown,
+  total,
+  hasMore,
+  loading = false,
+  onLoadMore,
+  label = 'records',
+}: {
+  shown: number;
+  total?: number;
+  hasMore: boolean;
+  loading?: boolean;
+  onLoadMore: () => void;
+  label?: string;
+}) {
+  if (shown === 0) return null;
+  return (
+    <View className="mt-2 items-center pb-4 pt-1">
+      <Text className="mb-2.5 text-xs text-slate-500">
+        Showing <Text className="font-bold text-slate-800">{shown}</Text>
+        {typeof total === 'number' ? (
+          <>
+            {' '}of <Text className="font-bold text-slate-800">{total}</Text>
+          </>
+        ) : null}{' '}
+        {label}
+      </Text>
+      {hasMore ? (
+        <HeroButton
+          onPress={onLoadMore}
+          isDisabled={loading}
+          variant="secondary"
+          feedbackVariant="scale"
+          size="sm"
+          className="min-h-[42px] min-w-[180px] rounded-xl border border-indigo-200 bg-indigo-50 px-5"
+        >
+          {loading ? (
+            <Spinner size="sm" color="#4338CA" />
+          ) : (
+            <HeroButton.Label className="text-xs font-bold text-indigo-700">
+              Load More
+            </HeroButton.Label>
+          )}
+        </HeroButton>
+      ) : (
+        <Text className="text-[11px] font-medium text-slate-400">All {label} loaded</Text>
+      )}
+    </View>
+  );
+}

@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "outDir": "./node_modules/.cache/vidyagrid-tests",
+    "rootDir": ".",
+    "types": ["node"]
+  },
+  "include": [
+    "src/constants/index.ts",
+    "src/permissions/rbac.ts",
+    "src/utils/format.ts",
+    "src/schemas/index.ts",
+    "tests/core.test.ts"
+  ]
+}

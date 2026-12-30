@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "VidyaGrid",
+    "slug": "vidyagrid",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "vidyagrid",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.vidyagrid.schoolerp"
+    },
+    "android": {
+      "package": "com.vidyagrid.schoolerp",
+      "edgeToEdgeEnabled": true
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-notifications",
+        {
+          "color": "#1E40AF"
+        }
+      ],
+      "expo-status-bar",
+      "@react-native-community/datetimepicker"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      }
+    }
+  }
+}

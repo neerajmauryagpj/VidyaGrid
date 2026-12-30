@@ -1,0 +1,128 @@
+@import "tailwindcss";
+@import "uniwind";
+@import "heroui-native/styles";
+
+@theme {
+  --field-border-width: 1px;
+  --border-width-field-width: 1px;
+  --shadow-field: none;
+
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d2fe;
+  --color-brand-300: #a5b4fc;
+  --color-brand-400: #818cf8;
+  --color-brand-500: #4f46e5;
+  --color-brand-600: #4338ca;
+  --color-brand-700: #3730a3;
+  --color-brand-800: #312e81;
+  --color-brand-900: #1e1b4b;
+
+  --color-surface-card: #ffffff;
+  --color-surface-muted: #f1f5f9;
+  --color-surface-dark: #0f172a;
+  --color-surface-darkCard: #1e293b;
+  --color-background-secondary: #f1f5f9;
+  --color-background-tertiary: #e2e8f0;
+
+  /* Explicit hex overrides for HeroUI computed hover/soft tokens so
+     colorKit.setAlpha() never sees color-mix()/oklab() strings on web */
+  --color-default-hover: #e2e8f0;
+  --color-default-soft: #f1f5f9;
+  --color-default-soft-hover: #e2e8f0;
+  --color-accent-hover: #3730a3;
+  --color-accent-soft: #eef2ff;
+  --color-accent-soft-foreground: #3730a3;
+  --color-accent-soft-hover: #e0e7ff;
+  --color-success-hover: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-success-soft-foreground: #047857;
+  --color-success-soft-hover: #d1fae5;
+  --color-warning-hover: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-warning-soft-foreground: #b45309;
+  --color-warning-soft-hover: #fef3c7;
+  --color-danger-hover: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-danger-soft-foreground: #b91c1c;
+  --color-danger-soft-hover: #fee2e2;
+  --color-surface-hover: #f8fafc;
+}
+
+/* Keep VidyaGrid consistently light-themed with unified brand purple (#4338ca)
+   and hex color tokens so HeroUI colorKit never falls back to black on web. */
+@layer theme {
+  :root {
+    @variant light {
+      --background: #f8fafc;
+      --foreground: #0f172a;
+      --surface: #ffffff;
+      --surface-foreground: #0f172a;
+      --surface-secondary: #f1f5f9;
+      --surface-secondary-foreground: #0f172a;
+      --surface-tertiary: #e2e8f0;
+      --surface-tertiary-foreground: #0f172a;
+      --overlay: #ffffff;
+      --overlay-foreground: #0f172a;
+      --backdrop: rgba(15, 23, 42, 0.45);
+      --muted: #64748b;
+      --default: #f1f5f9;
+      --default-foreground: #0f172a;
+      --accent: #4338ca;
+      --accent-foreground: #ffffff;
+      --success: #059669;
+      --success-foreground: #ffffff;
+      --warning: #d97706;
+      --warning-foreground: #ffffff;
+      --danger: #dc2626;
+      --danger-foreground: #ffffff;
+      --segment: #ffffff;
+      --segment-foreground: #0f172a;
+      --field-background: #ffffff;
+      --field-foreground: #0f172a;
+      --field-placeholder: #94a3b8;
+      --field-border: #cbd5e1;
+      --field-shadow: none;
+      --border: #e2e8f0;
+      --separator: #e2e8f0;
+      --focus: #4338ca;
+      --link: #4338ca;
+    }
+
+    @variant dark {
+      --background: #f8fafc;
+      --foreground: #0f172a;
+      --surface: #ffffff;
+      --surface-foreground: #0f172a;
+      --surface-secondary: #f1f5f9;
+      --surface-secondary-foreground: #0f172a;
+      --surface-tertiary: #e2e8f0;
+      --surface-tertiary-foreground: #0f172a;
+      --overlay: #ffffff;
+      --overlay-foreground: #0f172a;
+      --backdrop: rgba(15, 23, 42, 0.45);
+      --muted: #64748b;
+      --default: #f1f5f9;
+      --default-foreground: #0f172a;
+      --accent: #4338ca;
+      --accent-foreground: #ffffff;
+      --success: #059669;
+      --success-foreground: #ffffff;
+      --warning: #d97706;
+      --warning-foreground: #ffffff;
+      --danger: #dc2626;
+      --danger-foreground: #ffffff;
+      --segment: #ffffff;
+      --segment-foreground: #0f172a;
+      --field-background: #ffffff;
+      --field-foreground: #0f172a;
+      --field-placeholder: #94a3b8;
+      --field-border: #cbd5e1;
+      --field-shadow: none;
+      --border: #e2e8f0;
+      --separator: #e2e8f0;
+      --focus: #4338ca;
+      --link: #4338ca;
+    }
+  }
+}

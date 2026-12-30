@@ -1,0 +1,85 @@
+import { APP_CONFIG } from '../constants';
+
+export function formatCurrency(
+  amount: number | string | null | undefined,
+  currency: string = APP_CONFIG.defaultCurrency
+): string {
+  const num = Number(amount ?? 0);
+  if (!Number.isFinite(num)) return `${currency} 0`;
+  try {
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: num % 1 === 0 ? 0 : 2,
+    }).format(num);
+  } catch {
+    return `${currency} ${num.toFixed(0)}`;
+  }
+}
+
+export function formatDate(
+  input: string | Date | null | undefined,
+  timezone: string = APP_CONFIG.defaultTimezone
+): string {
+  if (!input) return '—';
+  const date = typeof input === 'string' ? new Date(input) : input;
+  if (Number.isNaN(date.getTime())) return String(input);
+  try {
+    return new Intl.DateTimeFormat('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: timezone,
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
+export function formatTime(timeStr: string | null | undefined): string {
+  if (!timeStr) return '—';
+  const [hStr, mStr] = timeStr.split(':');
+  const h = Number(hStr);
+  const m = mStr ?? '00';
+  if (!Number.isFinite(h)) return timeStr;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 || 12;
+  return `${hour12}:${m.slice(0, 2)} ${suffix}`;
+}
+
+export function todayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getInitials(name: string | null | undefined): string {
+  if (!name) return 'VG';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function getErrorMessage(error: unknown, fallback = 'Something went wrong. Please try again.'): string {
+  if (!error) return fallback;
+  if (typeof error === 'string') return error;
+  if (error instanceof Error) return error.message || fallback;
+  if (typeof error === 'object' && 'message' in error) {
+    return String((error as { message: unknown }).message) || fallback;
+  }
+  return fallback;
+}
+
+export function createIdempotencyKey(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${Date.now()}-${rand}`;
+}
+
+export function titleCaseStatus(status: string | null | undefined): string {
+  if (!status) return '';
+  return status
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
