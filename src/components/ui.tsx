@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   Platform,
+  RefreshControl,
   ScrollView,
   Text,
   TouchableOpacity,
@@ -11,6 +12,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSegments } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Inbox, RefreshCw } from 'lucide-react-native';
@@ -43,6 +45,8 @@ export function Screen({
   headerGradient = false,
   gradientColor = THEME_COLORS.primary,
   stickyHeader,
+  onRefresh,
+  enableRefresh = true,
 }: {
   children: React.ReactNode;
   scroll?: boolean;
@@ -51,11 +55,28 @@ export function Screen({
   headerGradient?: boolean;
   gradientColor?: string;
   stickyHeader?: React.ReactNode;
+  onRefresh?: () => Promise<unknown> | void;
+  enableRefresh?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const segments = useSegments() as string[];
+  const queryClient = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
   const { height: winHeight } = useWindowDimensions();
   const isAuthPath = !segments[0] || segments[0] === '(auth)';
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      if (onRefresh) {
+        await onRefresh();
+      } else {
+        await queryClient.refetchQueries({ type: 'active' });
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }, [onRefresh, queryClient]);
   const effectiveEdges = edges.filter((e) => {
     if (headerGradient && e === 'top') return false;
     if (!isAuthPath && e === 'bottom') return false;
@@ -124,6 +145,16 @@ export function Screen({
           }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            enableRefresh && !isAuthPath ? (
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => void handleRefresh()}
+                colors={[THEME_COLORS.primary]}
+                tintColor={THEME_COLORS.primary}
+              />
+            ) : undefined
+          }
         >
           {children}
         </ScrollView>

@@ -3,7 +3,7 @@ import { ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from 'rea
 import { useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Eye, Mail, Phone, Search, X } from 'lucide-react-native';
-import { schoolService, staffService, type TeacherAssignmentRow } from '@/services/api';
+import { schoolService, staffService, usersService, type TeacherAssignmentRow } from '@/services/api';
 import { PERMISSIONS } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
 import type { LeaveApplication, PayrollRecord, StaffMember } from '@/types/database';
@@ -72,6 +72,7 @@ export default function StaffScreen() {
   const [viewingStaffId, setViewingStaffId] = useState<string | null>(null);
   const [staffError, setStaffError] = useState<string | null>(null);
   const [staffForm, setStaffForm] = useState({
+    profile_id: '',
     name: '',
     email: '',
     phone: '',
@@ -93,6 +94,7 @@ export default function StaffScreen() {
   });
 
   const [assignDrawerOpen, setAssignDrawerOpen] = useState(false);
+  const [editingAssignId, setEditingAssignId] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
   const [assignForm, setAssignForm] = useState({
     staff_id: '',
@@ -134,6 +136,12 @@ export default function StaffScreen() {
     queryFn: () => staffService.list(),
     staleTime: 0,
     refetchOnMount: 'always',
+  });
+  const usersQ = useQuery({
+    queryKey: ['managed-users-link'],
+    queryFn: () => usersService.listUsers(),
+    enabled: staffDrawerOpen || Boolean(viewingStaffId),
+    staleTime: 0,
   });
   const departmentsQ = useQuery({
     queryKey: ['departments'],
@@ -320,6 +328,7 @@ export default function StaffScreen() {
       if (!staffForm.name.trim()) throw new Error('Staff full name is required.');
       if (!staffForm.joining_date) throw new Error('Joining date is required.');
       const payload = {
+        profile_id: staffForm.profile_id || null,
         name: staffForm.name.trim(),
         email: staffForm.email.trim() || null,
         phone: staffForm.phone.trim() || null,
@@ -394,6 +403,14 @@ export default function StaffScreen() {
       if (!assignForm.staff_id) throw new Error('Select a teacher.');
       if (!assignForm.class_id) throw new Error('Select a class.');
       if (!assignForm.subject_id) throw new Error('Select a subject.');
+      if (editingAssignId) {
+        return staffService.updateAssignment(editingAssignId, {
+          staff_id: assignForm.staff_id,
+          class_id: assignForm.class_id,
+          section_id: assignForm.section_id || null,
+          subject_id: assignForm.subject_id,
+        });
+      }
       return staffService.createAssignment({
         school_id: schoolId,
         session_id: activeSession.id,
@@ -406,8 +423,9 @@ export default function StaffScreen() {
     onSuccess: async () => {
       await refreshKey(['teacher-assignments']);
       setAssignDrawerOpen(false);
+      setEditingAssignId(null);
       setAssignError(null);
-      showToast('success', 'Teacher assigned to class and subject.');
+      showToast('success', editingAssignId ? 'Teacher assignment updated.' : 'Teacher assigned to class and subject.');
     },
     onError: (e) => {
       const msg = getErrorMessage(e);
@@ -504,6 +522,7 @@ export default function StaffScreen() {
     setEditingStaffId(null);
     setStaffError(null);
     setStaffForm({
+      profile_id: '',
       name: '',
       email: '',
       phone: '',
@@ -521,6 +540,7 @@ export default function StaffScreen() {
     setEditingStaffId(st.id);
     setStaffError(null);
     setStaffForm({
+      profile_id: st.profile_id ?? '',
       name: st.name,
       email: st.email ?? '',
       phone: st.phone ?? '',
@@ -532,6 +552,38 @@ export default function StaffScreen() {
     });
     setStaffDrawerOpen(true);
   };
+
+  const linkedStaffProfileIds = useMemo(() => {
+    const taken = new Set<string>();
+    for (const s of staffQ.data ?? []) {
+      if (s.profile_id && s.id !== editingStaffId) taken.add(s.profile_id);
+    }
+    return taken;
+  }, [staffQ.data, editingStaffId]);
+
+  const staffUserOptions = useMemo<PersonOption[]>(() => {
+    return (usersQ.data ?? [])
+      .filter((u) => !linkedStaffProfileIds.has(u.id))
+      .sort((a, b) => {
+        const aRole = a.user_roles?.[0]?.roles?.name ?? '';
+        const bRole = b.user_roles?.[0]?.roles?.name ?? '';
+        const aPref = aRole === 'teacher' ? 0 : aRole === 'student' || aRole === 'parent' ? 2 : 1;
+        const bPref = bRole === 'teacher' ? 0 : bRole === 'student' || bRole === 'parent' ? 2 : 1;
+        return aPref - bPref || a.full_name.localeCompare(b.full_name);
+      })
+      .map((u) => ({
+        id: u.id,
+        name: u.full_name,
+        subtitle: u.email,
+        badge: u.user_roles?.[0]?.roles?.display_name ?? null,
+        searchText: `${u.full_name} ${u.email} ${u.phone ?? ''}`,
+      }));
+  }, [usersQ.data, linkedStaffProfileIds]);
+
+  const linkedViewingUser = useMemo(() => {
+    if (!viewingStaff?.profile_id) return null;
+    return (usersQ.data ?? []).find((u) => u.id === viewingStaff.profile_id) ?? null;
+  }, [viewingStaff?.profile_id, usersQ.data]);
 
   const openCreateLeave = () => {
     setLeaveError(null);
@@ -547,12 +599,25 @@ export default function StaffScreen() {
 
   const openCreateAssign = () => {
     const firstClass = classesQ.data?.[0]?.id ?? '';
+    setEditingAssignId(null);
     setAssignError(null);
     setAssignForm({
       staff_id: staffQ.data?.[0]?.id ?? '',
       class_id: firstClass,
       section_id: '',
       subject_id: subjectsQ.data?.[0]?.id ?? '',
+    });
+    setAssignDrawerOpen(true);
+  };
+
+  const openEditAssign = (a: TeacherAssignmentRow) => {
+    setEditingAssignId(a.id);
+    setAssignError(null);
+    setAssignForm({
+      staff_id: a.staff_id,
+      class_id: a.class_id,
+      section_id: a.section_id ?? '',
+      subject_id: a.subject_id,
     });
     setAssignDrawerOpen(true);
   };
@@ -849,7 +914,11 @@ export default function StaffScreen() {
                     </Text>
                   </View>
                   {canManage ? (
-                    <RowActions compact onDelete={() => setDeleteTarget({ kind: 'assignment', item: a })} />
+                    <RowActions
+                      compact
+                      onEdit={() => openEditAssign(a)}
+                      onDelete={() => setDeleteTarget({ kind: 'assignment', item: a })}
+                    />
                   ) : null}
                 </Card>
               ))}
@@ -999,6 +1068,12 @@ export default function StaffScreen() {
               <Text className="text-xs font-semibold text-slate-600">Qualification</Text>
               <Text className="text-xs font-bold text-slate-900">{viewingStaff.qualification ?? '—'}</Text>
             </View>
+            <View className="flex-row items-center justify-between rounded-xl bg-indigo-50/70 p-3">
+              <Text className="text-xs font-semibold text-indigo-800">Linked Login Account</Text>
+              <Text className="max-w-[58%] text-right text-xs font-bold text-indigo-900" numberOfLines={1}>
+                {linkedViewingUser ? linkedViewingUser.email : viewingStaff.profile_id ? 'Linked' : 'Not linked'}
+              </Text>
+            </View>
           </View>
         ) : null}
       </BottomDrawer>
@@ -1018,6 +1093,27 @@ export default function StaffScreen() {
           />
         }
       >
+        <PersonSelectField
+          label="Linked Login Account (Optional)"
+          modalTitle="Link Staff / Teacher User Account"
+          value={staffForm.profile_id}
+          onChange={(id) => {
+            const picked = (usersQ.data ?? []).find((u) => u.id === id);
+            setStaffForm((f) => ({
+              ...f,
+              profile_id: id,
+              name: !editingStaffId && !f.name.trim() && picked ? picked.full_name : f.name,
+              email: !editingStaffId && !f.email.trim() && picked ? picked.email : f.email,
+              phone: !editingStaffId && !f.phone.trim() && picked?.phone ? picked.phone : f.phone,
+            }));
+          }}
+          options={staffUserOptions}
+          placeholder="Select user account to link"
+          searchPlaceholder="Search by name, email, or phone..."
+          emptyText="No unlinked user accounts available"
+          allowClear
+          clearLabel="No login account linked"
+        />
         <FormField
           label="Full Name *"
           value={staffForm.name}
@@ -1190,16 +1286,19 @@ export default function StaffScreen() {
         />
       </BottomDrawer>
 
-      {/* ASSIGN TEACHER DRAWER */}
+      {/* ASSIGN / EDIT TEACHER DRAWER */}
       <BottomDrawer
         visible={assignDrawerOpen}
-        title="Assign Teacher"
+        title={editingAssignId ? 'Edit Teacher Assignment' : 'Assign Teacher'}
         subtitle={activeSession ? `Active Session: ${activeSession.name}` : 'Map teacher to section and subject'}
         error={assignError}
-        onClose={() => setAssignDrawerOpen(false)}
+        onClose={() => {
+          setAssignDrawerOpen(false);
+          setEditingAssignId(null);
+        }}
         footer={
           <Button
-            label="Save Assignment"
+            label={editingAssignId ? 'Update Assignment' : 'Save Assignment'}
             loading={createAssignMut.isPending}
             onPress={() => createAssignMut.mutate()}
           />

@@ -23,7 +23,7 @@ import { PersonSelectField, type PersonOption } from '@/components/PersonSelectF
 import { SelectDropdown, type DropdownOption } from '@/components/SelectDropdown';
 import { useAppToast } from '@/hooks/useAppToast';
 
-type TimetableTab = 'schedule' | 'periods';
+type TimetableTab = 'my' | 'schedule' | 'periods';
 type ToastState = { kind: 'success' | 'error'; message: string } | null;
 
 type EntryRow = {
@@ -40,12 +40,15 @@ type EntryRow = {
 const PAGE_SIZE = 15;
 
 export default function TimetableScreen() {
-  const { profile, hasPermission } = useAuth();
+  const { profile, activeRole, hasPermission } = useAuth();
   const qc = useQueryClient();
   const schoolId = profile?.school_id ?? '';
   const canManage = hasPermission(PERMISSIONS.TIMETABLE_MANAGE);
+  const defaultPersonal =
+    activeRole === 'teacher' || activeRole === 'student' || activeRole === 'parent';
 
-  const [tab, setTab] = useState<TimetableTab>('schedule');
+  const [tab, setTab] = useState<TimetableTab>(defaultPersonal ? 'my' : 'schedule');
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const appToast = useAppToast();
   const setToast = (t: ToastState) => {
     if (!t) return;
@@ -125,6 +128,20 @@ export default function TimetableScreen() {
     refetchOnMount: 'always',
   });
 
+  const myTtQ = useQuery({
+    queryKey: ['my-timetable', profile?.id, activeRole, day, selectedChildId],
+    queryFn: () =>
+      timetableService.getMyTimetable({
+        profileId: profile!.id,
+        role: activeRole,
+        dayOfWeek: day,
+        childStudentId: selectedChildId,
+      }),
+    enabled: Boolean(profile?.id) && tab === 'my',
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+
   const teacherOptions = useMemo<PersonOption[]>(
     () =>
       (staffQ.data ?? [])
@@ -177,6 +194,16 @@ export default function TimetableScreen() {
     );
   }, [ttQ.data]);
 
+  const bookedPeriodIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of entries) {
+      if (e.id !== editingEntryId) set.add(e.period_id);
+    }
+    return set;
+  }, [entries, editingEntryId]);
+
+  const selectedPeriodBooked = Boolean(entryForm.period_id && bookedPeriodIds.has(entryForm.period_id));
+
   const filteredPeriods = useMemo(() => {
     const q = periodSearch.trim().toLowerCase();
     return (periodsQ.data ?? []).filter((p) => {
@@ -225,6 +252,18 @@ export default function TimetableScreen() {
       if (!entryForm.period_id) throw new Error('Select a period.');
       if (!entryForm.subject_id) throw new Error('Select a subject.');
       if (!entryForm.teacher_id) throw new Error('Select a teacher.');
+
+      const duplicateEntry = entries.find(
+        (e) => e.period_id === entryForm.period_id && e.id !== editingEntryId
+      );
+      if (duplicateEntry) {
+        const p = (periodsQ.data ?? []).find((x) => x.id === entryForm.period_id);
+        const pLabel = p ? `${p.label} (${formatTime(p.start_time)})` : 'This period';
+        const scope = `${activeClass.name}${activeSection ? `-${activeSection.name}` : ''}`;
+        throw new Error(
+          `${pLabel} is already scheduled for ${scope} on ${DAYS_OF_WEEK[day]} (${duplicateEntry.subjects?.name ?? 'existing entry'}). Edit the existing entry or select another period.`
+        );
+      }
 
       const conflict = await timetableService.checkConflicts({
         session_id: activeSession.id,
@@ -358,8 +397,10 @@ export default function TimetableScreen() {
 
   const openAddEntry = () => {
     const classPeriods = (periodsQ.data ?? []).filter((p) => !p.is_break);
+    const takenIds = new Set(entries.map((e) => e.period_id));
+    const firstFree = classPeriods.find((p) => !takenIds.has(p.id)) ?? classPeriods[0];
     const nextForm = {
-      period_id: classPeriods[0]?.id ?? '',
+      period_id: firstFree?.id ?? '',
       subject_id: subjectsQ.data?.[0]?.id ?? '',
       teacher_id: (staffQ.data ?? []).find((s) => s.is_active)?.id ?? '',
       room_number: activeSection?.room_number ?? '',
@@ -418,22 +459,153 @@ export default function TimetableScreen() {
     <Screen edges={['bottom', 'left', 'right']}>
       {/* Tabs */}
       <View className="mb-4 flex-row rounded-xl bg-slate-200 p-1">
-        {(['schedule', 'periods'] as const).map((t) => {
-          const active = tab === t;
+        {([
+          { key: 'my', label: 'My Timetable' },
+          { key: 'schedule', label: 'Class Schedule' },
+          ...(canManage ? ([{ key: 'periods', label: 'Periods' }] as const) : []),
+        ] as Array<{ key: TimetableTab; label: string }>).map((t) => {
+          const active = tab === t.key;
           return (
             <TouchableOpacity
-              key={t}
-              onPress={() => setTab(t)}
+              key={t.key}
+              onPress={() => setTab(t.key)}
               className={`flex-1 items-center rounded-lg py-2.5 ${active ? 'bg-white' : 'bg-transparent'}`}
               style={active ? { elevation: 1 } : undefined}
             >
-              <Text className={`text-xs font-bold capitalize ${active ? 'text-indigo-700' : 'text-slate-600'}`}>
-                {t}
+              <Text className={`text-[11px] font-bold ${active ? 'text-indigo-700' : 'text-slate-600'}`} numberOfLines={1}>
+                {t.label}
               </Text>
             </TouchableOpacity>
           );
         })}
       </View>
+
+      {/* MY TIMETABLE TAB */}
+      {tab === 'my' ? (
+        <>
+          <ModuleTopBar
+            title="My Timetable"
+            subtitle={myTtQ.data ? `${myTtQ.data.title} · ${DAYS_OF_WEEK[day]}` : DAYS_OF_WEEK[day]}
+            hideAction
+          />
+
+          {/* Full-width Day Selector */}
+          <View className="mb-3 flex-row gap-1.5">
+            {[1, 2, 3, 4, 5, 6].map((d) => {
+              const active = day === d;
+              return (
+                <TouchableOpacity
+                  key={d}
+                  onPress={() => setDay(d)}
+                  className={`flex-1 items-center rounded-xl border py-2 ${
+                    active ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  <Text className={`text-xs font-bold ${active ? 'text-white' : 'text-slate-700'}`}>
+                    {DAYS_OF_WEEK[d].slice(0, 3)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {myTtQ.data?.children && myTtQ.data.children.length > 1 ? (
+            <View className="mb-3 flex-row flex-wrap gap-1.5">
+              {myTtQ.data.children.map((ch) => {
+                const active = (myTtQ.data?.selectedChildId ?? '') === ch.id;
+                return (
+                  <TouchableOpacity
+                    key={ch.id}
+                    onPress={() => setSelectedChildId(ch.id)}
+                    className={`rounded-full border px-3 py-1.5 ${
+                      active ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    <Text className={`text-xs font-semibold ${active ? 'text-white' : 'text-slate-700'}`}>
+                      {ch.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ) : null}
+
+          {myTtQ.isLoading ? (
+            <LoadingState message="Loading your timetable..." />
+          ) : myTtQ.error ? (
+            <ErrorState message={getErrorMessage(myTtQ.error)} onRetry={() => void myTtQ.refetch()} />
+          ) : !myTtQ.data || myTtQ.data.kind === 'unlinked' ? (
+            <EmptyState
+              title={myTtQ.data?.title ?? 'Account Not Linked'}
+              description={
+                myTtQ.data?.subtitle ??
+                'Ask your School Admin to link your login account under Users & Permissions.'
+              }
+            />
+          ) : (
+            <>
+              <Card className="mb-3 flex-row items-center justify-between bg-indigo-50/70">
+                <View className="flex-1 pr-2">
+                  <Text className="text-sm font-bold text-indigo-950">{myTtQ.data.title}</Text>
+                  <Text className="mt-0.5 text-[11px] text-indigo-800">{myTtQ.data.subtitle}</Text>
+                </View>
+                <Badge
+                  label={
+                    myTtQ.data.kind === 'teacher'
+                      ? 'Teacher'
+                      : myTtQ.data.kind === 'parent'
+                      ? 'Child Schedule'
+                      : 'Student'
+                  }
+                  tone="brand"
+                />
+              </Card>
+
+              {myTtQ.data.entries.length === 0 ? (
+                <EmptyState
+                  title={`No periods on ${DAYS_OF_WEEK[day]}`}
+                  description="Your schedule for this day is clear."
+                />
+              ) : (
+                myTtQ.data.entries.map((entry) => {
+                  const isBreak = Boolean(entry.period?.is_break);
+                  return (
+                    <Card key={entry.id} className="mb-3">
+                      <View className="flex-row items-start justify-between">
+                        <View className="flex-1 pr-2">
+                          <View className="flex-row items-center gap-2">
+                            <Badge
+                              label={entry.period?.label ?? `P${entry.period?.period_number ?? '-'}`}
+                              tone={isBreak ? 'warning' : 'brand'}
+                            />
+                            {entry.period?.start_time && entry.period?.end_time ? (
+                              <Text className="text-[11px] font-semibold text-slate-500">
+                                {formatTime(entry.period.start_time)} – {formatTime(entry.period.end_time)}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Text className="mt-2 text-sm font-bold text-slate-900">
+                            {isBreak
+                              ? entry.period?.label ?? 'Break'
+                              : entry.subject?.name ?? 'Subject'}
+                            {!isBreak && entry.subject?.code ? ` (${entry.subject.code})` : ''}
+                          </Text>
+                          <Text className="mt-0.5 text-xs text-slate-500">
+                            {myTtQ.data.kind === 'teacher'
+                              ? `${entry.class_name ?? 'Class'}${entry.section_name ? ` · Sec ${entry.section_name}` : ''}`
+                              : `Teacher: ${entry.teacher_name ?? 'TBA'}`}
+                            {entry.room_number ? ` · Room ${entry.room_number}` : ''}
+                          </Text>
+                        </View>
+                      </View>
+                    </Card>
+                  );
+                })
+              )}
+            </>
+          )}
+        </>
+      ) : null}
 
       {/* SCHEDULE TAB */}
       {tab === 'schedule' ? (
@@ -675,6 +847,7 @@ export default function TimetableScreen() {
         <View className="mb-4 flex-row flex-wrap gap-2">
           {(periodsQ.data ?? []).filter((p) => !p.is_break).map((p) => {
             const active = entryForm.period_id === p.id;
+            const isBooked = bookedPeriodIds.has(p.id);
             return (
               <TouchableOpacity
                 key={p.id}
@@ -685,11 +858,27 @@ export default function TimetableScreen() {
                   void runConflictCheck(next);
                 }}
                 className={`rounded-lg border px-3 py-1.5 ${
-                  active ? 'border-indigo-700 bg-indigo-50' : 'border-slate-300 bg-white'
+                  active
+                    ? isBooked
+                      ? 'border-amber-500 bg-amber-50'
+                      : 'border-indigo-700 bg-indigo-50'
+                    : isBooked
+                    ? 'border-amber-200 bg-amber-50/50'
+                    : 'border-slate-300 bg-white'
                 }`}
               >
-                <Text className={`text-xs font-semibold ${active ? 'text-indigo-700' : 'text-slate-600'}`}>
-                  {p.label} ({formatTime(p.start_time)})
+                <Text
+                  className={`text-xs font-semibold ${
+                    active
+                      ? isBooked
+                        ? 'text-amber-800'
+                        : 'text-indigo-700'
+                      : isBooked
+                      ? 'text-amber-700'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  {p.label} ({formatTime(p.start_time)}){isBooked ? ' · Booked' : ''}
                 </Text>
               </TouchableOpacity>
             );
@@ -730,7 +919,14 @@ export default function TimetableScreen() {
         />
 
         {/* Live Conflict Indicator */}
-        {conflictStatus.checking ? (
+        {selectedPeriodBooked ? (
+          <View className="mb-2 flex-row items-start rounded-xl border border-amber-300 bg-amber-50 p-3">
+            <AlertTriangle size={16} color="#B45309" />
+            <Text className="ml-2 flex-1 text-xs font-semibold text-amber-900">
+              This period is already scheduled for {activeClass?.name ?? 'this class'} on {DAYS_OF_WEEK[day]}. Pick an available period or edit the existing entry.
+            </Text>
+          </View>
+        ) : conflictStatus.checking ? (
           <View className="mb-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
             <Text className="text-xs font-semibold text-slate-600">Checking teacher and room conflicts...</Text>
           </View>

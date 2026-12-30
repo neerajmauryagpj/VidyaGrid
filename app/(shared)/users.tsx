@@ -27,11 +27,14 @@ import {
   X,
 } from 'lucide-react-native';
 import {
+  staffService,
+  studentsService,
   usersService,
   type ManagedUserRow,
   type PermissionOption,
   type RoleWithPermissions,
 } from '@/services/api';
+import { PersonSelectField, type PersonOption } from '@/components/PersonSelectField';
 import { provisionUserSchema } from '@/schemas';
 import { PERMISSIONS, ROLE_ACCENT_COLORS, type AppRole } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
@@ -91,6 +94,8 @@ export default function UsersManagementScreen() {
 
   // Create state
   const [createRole, setCreateRole] = useState<string>('teacher');
+  const [createLinkedStaffId, setCreateLinkedStaffId] = useState('');
+  const [createLinkedStudentId, setCreateLinkedStudentId] = useState('');
 
   // Edit state
   const [editName, setEditName] = useState('');
@@ -99,6 +104,8 @@ export default function UsersManagementScreen() {
   const [editPassword, setEditPassword] = useState('');
   const [editActive, setEditActive] = useState(true);
   const [editRole, setEditRole] = useState<string>('teacher');
+  const [editLinkedStaffId, setEditLinkedStaffId] = useState('');
+  const [editLinkedStudentId, setEditLinkedStudentId] = useState('');
 
   const usersQ = useQuery({
     queryKey: ['managed-users'],
@@ -117,6 +124,20 @@ export default function UsersManagementScreen() {
     queryKey: ['permissions-catalog'],
     queryFn: () => usersService.listPermissions(),
     enabled: modal.type === 'overrides' && canManageOverrides,
+  });
+
+  const staffLinkQ = useQuery({
+    queryKey: ['staff'],
+    queryFn: () => staffService.list(),
+    enabled: modal.type === 'create' || modal.type === 'edit' || modal.type === 'view',
+    staleTime: 0,
+  });
+
+  const studentsLinkQ = useQuery({
+    queryKey: ['users-student-options'],
+    queryFn: () => studentsService.listPaged({ page: 0, pageSize: 200 }),
+    enabled: modal.type === 'create' || modal.type === 'edit' || modal.type === 'view',
+    staleTime: 0,
   });
 
   const activeUserId =
@@ -158,6 +179,10 @@ export default function UsersManagementScreen() {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ['managed-users'] }),
       qc.invalidateQueries({ queryKey: ['roles-with-permissions'] }),
+      qc.invalidateQueries({ queryKey: ['staff'] }),
+      qc.invalidateQueries({ queryKey: ['students-paged'] }),
+      qc.invalidateQueries({ queryKey: ['students-linked-profiles'] }),
+      qc.invalidateQueries({ queryKey: ['users-student-options'] }),
       affectedUserId
         ? qc.invalidateQueries({ queryKey: ['user-overrides', affectedUserId] })
         : Promise.resolve(),
@@ -172,6 +197,8 @@ export default function UsersManagementScreen() {
     setModalError(null);
     setToast(null);
     setCreateRole('teacher');
+    setCreateLinkedStaffId('');
+    setCreateLinkedStudentId('');
     resetCreateForm({ full_name: '', email: '', password: '', phone: '' });
     setModal({ type: 'create' });
   };
@@ -189,8 +216,43 @@ export default function UsersManagementScreen() {
     setEditPassword('');
     setEditActive(user.is_active);
     setEditRole(user.user_roles?.[0]?.roles?.name ?? 'teacher');
+    const currentStaff = (staffLinkQ.data ?? []).find((s) => s.profile_id === user.id);
+    const currentStudent = (studentsLinkQ.data?.items ?? []).find((s) => s.profile_id === user.id);
+    setEditLinkedStaffId(currentStaff?.id ?? '');
+    setEditLinkedStudentId(currentStudent?.id ?? '');
     setModal({ type: 'edit', userId: user.id });
   };
+
+  const getStaffOptionsFor = (targetUserId: string | null): PersonOption[] =>
+    (staffLinkQ.data ?? [])
+      .filter((s) => !s.profile_id || (targetUserId && s.profile_id === targetUserId))
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        subtitle: s.employee_code,
+        badge: s.designations?.name ?? (s.is_active ? 'Active' : 'Inactive'),
+        searchText: `${s.name} ${s.employee_code} ${s.email ?? ''}`,
+      }));
+
+  const getStudentOptionsFor = (targetUserId: string | null): PersonOption[] =>
+    (studentsLinkQ.data?.items ?? [])
+      .filter((s) => !s.profile_id || (targetUserId && s.profile_id === targetUserId))
+      .map((s) => ({
+        id: s.id,
+        name: `${s.first_name} ${s.last_name}`.trim(),
+        subtitle: s.admission_number,
+        badge: s.status === 'active' ? 'Active' : s.status,
+        searchText: `${s.first_name} ${s.last_name} ${s.admission_number} ${s.email ?? ''}`,
+      }));
+
+  const linkedRecordForView = useMemo(() => {
+    if (!activeUser) return null;
+    const st = (staffLinkQ.data ?? []).find((s) => s.profile_id === activeUser.id);
+    if (st) return { kind: 'Staff', label: `${st.name} (${st.employee_code})` };
+    const stud = (studentsLinkQ.data?.items ?? []).find((s) => s.profile_id === activeUser.id);
+    if (stud) return { kind: 'Student', label: `${stud.first_name} ${stud.last_name} (${stud.admission_number})` };
+    return null;
+  }, [activeUser, staffLinkQ.data, studentsLinkQ.data]);
 
   const openOverridesModal = (user: ManagedUserRow) => {
     setModalError(null);
@@ -202,13 +264,21 @@ export default function UsersManagementScreen() {
     mutationFn: async (v: ProvisionForm) => {
       setModalError(null);
       if (!createRole) throw new Error('Select a role.');
-      return usersService.provisionUser({
+      const res = await usersService.provisionUser({
         full_name: v.full_name,
         email: v.email,
         password: v.password || undefined,
         phone: v.phone || undefined,
         role: createRole,
       });
+      if (res.profile_id) {
+        if (createRole === 'student' && createLinkedStudentId) {
+          await studentsService.setProfileLink(res.profile_id, createLinkedStudentId);
+        } else if (createRole !== 'student' && createRole !== 'parent' && createLinkedStaffId) {
+          await staffService.setProfileLink(res.profile_id, createLinkedStaffId);
+        }
+      }
+      return res;
     },
     onSuccess: async (_res, v) => {
       setModal({ type: 'none' });
@@ -239,7 +309,7 @@ export default function UsersManagementScreen() {
         throw new Error('You cannot deactivate your own account.');
       }
       setModalError(null);
-      return usersService.updateUser(activeUser.id, {
+      const res = await usersService.updateUser(activeUser.id, {
         full_name: editName.trim(),
         email: nextEmail !== activeUser.email.trim().toLowerCase() ? nextEmail : undefined,
         phone: editPhone.trim() || null,
@@ -247,6 +317,17 @@ export default function UsersManagementScreen() {
         password: editPassword || undefined,
         role: editRole,
       });
+      if (editRole === 'student') {
+        await staffService.setProfileLink(activeUser.id, null);
+        await studentsService.setProfileLink(activeUser.id, editLinkedStudentId || null);
+      } else if (editRole === 'parent') {
+        await staffService.setProfileLink(activeUser.id, null);
+        await studentsService.setProfileLink(activeUser.id, null);
+      } else {
+        await studentsService.setProfileLink(activeUser.id, null);
+        await staffService.setProfileLink(activeUser.id, editLinkedStaffId || null);
+      }
+      return res;
     },
     onSuccess: async () => {
       const id = activeUser?.id;
@@ -683,8 +764,8 @@ export default function UsersManagementScreen() {
             )}
           />
 
-          <Text className="mb-2 text-sm font-medium text-slate-700">Role (select one) *</Text>
-          <View className="mb-2 flex-row flex-wrap gap-2">
+          <Text className="mb-1 text-xs font-semibold text-slate-600">Role (select one) *</Text>
+          <View className="mb-3 flex-row flex-wrap gap-2">
             {assignableRoles.map((r) => {
               const picked = createRole === r.name;
               const accent = ROLE_ACCENT_COLORS[r.name as AppRole] ?? '#4338CA';
@@ -702,6 +783,38 @@ export default function UsersManagementScreen() {
               );
             })}
           </View>
+
+          {createRole === 'student' ? (
+            <PersonSelectField
+              label="Link Student Record (Optional)"
+              modalTitle="Select Student to Link"
+              value={createLinkedStudentId}
+              onChange={setCreateLinkedStudentId}
+              options={getStudentOptionsFor(null)}
+              placeholder="Select student profile (or leave unlinked)"
+              searchPlaceholder="Search by name or admission #..."
+              emptyText="No unlinked students available"
+              allowClear
+              clearLabel="None (unlinked)"
+            />
+          ) : createRole === 'parent' ? (
+            <Text className="mb-2 text-[11px] text-slate-500">
+              Parent accounts can be linked to children under Students & Guardians.
+            </Text>
+          ) : (
+            <PersonSelectField
+              label="Link Staff / Teacher Record (Optional)"
+              modalTitle="Select Staff Member to Link"
+              value={createLinkedStaffId}
+              onChange={setCreateLinkedStaffId}
+              options={getStaffOptionsFor(null)}
+              placeholder="Select staff profile (or leave unlinked)"
+              searchPlaceholder="Search by name or employee code..."
+              emptyText="No unlinked staff records available"
+              allowClear
+              clearLabel="None (unlinked)"
+            />
+          )}
         </BottomDrawer>
 
         {/* VIEW USER DRAWER */}
@@ -742,6 +855,12 @@ export default function UsersManagementScreen() {
 
                   <View className="gap-2 rounded-2xl border border-slate-200 p-3.5">
                     <Text className="text-xs text-slate-600">Phone: <Text className="font-semibold text-slate-900">{activeUser.phone ?? 'Not provided'}</Text></Text>
+                    <Text className="text-xs text-slate-600">
+                      Linked Record:{' '}
+                      <Text className="font-semibold text-indigo-700">
+                        {linkedRecordForView ? `${linkedRecordForView.kind}: ${linkedRecordForView.label}` : 'Not linked'}
+                      </Text>
+                    </Text>
                     <Text className="text-xs text-slate-600">Created: <Text className="font-semibold text-slate-900">{formatDate(activeUser.created_at)}</Text></Text>
                     <Text className="text-xs text-slate-600">
                       Permission Overrides:{' '}
@@ -790,7 +909,7 @@ export default function UsersManagementScreen() {
               <FormField label="Reset Password (optional)" placeholder="Leave blank to keep current password" secureTextEntry autoCapitalize="none" value={editPassword} onChangeText={setEditPassword} />
 
               <Text className="mb-1 text-xs font-semibold text-slate-600">Assigned Role (one role only)</Text>
-              <View className="mb-4 flex-row flex-wrap gap-2">
+              <View className="mb-3 flex-row flex-wrap gap-2">
                 {assignableRoles.map((r) => {
                   const picked = editRole === r.name;
                   const accent = ROLE_ACCENT_COLORS[r.name as AppRole] ?? '#4338CA';
@@ -808,6 +927,38 @@ export default function UsersManagementScreen() {
                   );
                 })}
               </View>
+
+              {editRole === 'student' ? (
+                <PersonSelectField
+                  label="Linked Student Record (Optional)"
+                  modalTitle="Link / Unlink Student Record"
+                  value={editLinkedStudentId}
+                  onChange={setEditLinkedStudentId}
+                  options={getStudentOptionsFor(activeUser.id)}
+                  placeholder="Select student profile (or unlink)"
+                  searchPlaceholder="Search by name or admission #..."
+                  emptyText="No unlinked students available"
+                  allowClear
+                  clearLabel="None (unlink)"
+                />
+              ) : editRole === 'parent' ? (
+                <Text className="mb-3 text-[11px] text-slate-500">
+                  Parent accounts are linked to children under Students & Guardians.
+                </Text>
+              ) : (
+                <PersonSelectField
+                  label="Linked Staff / Teacher Record (Optional)"
+                  modalTitle="Link / Unlink Staff Record"
+                  value={editLinkedStaffId}
+                  onChange={setEditLinkedStaffId}
+                  options={getStaffOptionsFor(activeUser.id)}
+                  placeholder="Select staff profile (or unlink)"
+                  searchPlaceholder="Search by name or employee code..."
+                  emptyText="No unlinked staff records available"
+                  allowClear
+                  clearLabel="None (unlink)"
+                />
+              )}
 
               <View className="mb-2 flex-row items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                 <View className="flex-1 pr-3">

@@ -652,6 +652,7 @@ export const studentsService = {
 
   async createStudent(payload: {
     school_id: string;
+    profile_id?: string | null;
     first_name: string;
     last_name: string;
     dob: string;
@@ -666,6 +667,10 @@ export const studentsService = {
     class_id?: string | null;
     section_id?: string | null;
   }) {
+    if (payload.profile_id) {
+      await assertStudentRoleProfile(payload.profile_id);
+    }
+
     const { data: admNo, error: seqErr } = await supabase.rpc('next_document_number', {
       p_school_id: payload.school_id,
       p_sequence_key: 'admission_number',
@@ -677,6 +682,7 @@ export const studentsService = {
       .from('students')
       .insert({
         school_id: payload.school_id,
+        profile_id: payload.profile_id || null,
         admission_number: String(admNo),
         first_name: payload.first_name.trim(),
         last_name: payload.last_name.trim(),
@@ -718,6 +724,7 @@ export const studentsService = {
   async updateStudent(
     studentId: string,
     payload: {
+      profile_id?: string | null;
       first_name: string;
       last_name: string;
       dob: string;
@@ -731,10 +738,15 @@ export const studentsService = {
       status: Student['status'];
     }
   ) {
+    if (payload.profile_id) {
+      await assertStudentRoleProfile(payload.profile_id);
+    }
+
     const { data, error } = await supabase
       .from('students')
       .update({
         ...payload,
+        profile_id: payload.profile_id !== undefined ? payload.profile_id || null : undefined,
         first_name: payload.first_name.trim(),
         last_name: payload.last_name.trim(),
         blood_group: payload.blood_group || null,
@@ -749,6 +761,33 @@ export const studentsService = {
       .single();
     if (error) throw error;
     return data as Student;
+  },
+
+  async getLinkedProfileIds(): Promise<Array<{ id: string; profile_id: string }>> {
+    const { data, error } = await supabase
+      .from('students')
+      .select('id, profile_id')
+      .not('profile_id', 'is', null);
+    if (error) throw error;
+    return (data ?? []) as Array<{ id: string; profile_id: string }>;
+  },
+
+  async setProfileLink(profileId: string, studentId: string | null) {
+    if (studentId) {
+      await assertStudentRoleProfile(profileId);
+    }
+    const { error: clearErr } = await supabase
+      .from('students')
+      .update({ profile_id: null })
+      .eq('profile_id', profileId);
+    if (clearErr) throw clearErr;
+    if (studentId) {
+      const { error: linkErr } = await supabase
+        .from('students')
+        .update({ profile_id: profileId })
+        .eq('id', studentId);
+      if (linkErr) throw linkErr;
+    }
   },
 
   async archiveOrDeleteStudent(studentId: string): Promise<{ deleted: boolean; archived: boolean }> {
@@ -841,6 +880,20 @@ export const studentsService = {
     return data as { promoted_count: number };
   },
 };
+
+async function assertStudentRoleProfile(profileId: string) {
+  const { data, error } = await supabase
+    .from('user_roles')
+    .select('roles(name)')
+    .eq('user_id', profileId)
+    .maybeSingle();
+  if (error) throw error;
+  const raw = data as { roles?: { name?: string } | Array<{ name?: string }> | null } | null;
+  const roleName = Array.isArray(raw?.roles) ? raw?.roles[0]?.name : raw?.roles?.name;
+  if (roleName !== 'student') {
+    throw new Error('Only user accounts with the Student role can be linked to a student profile.');
+  }
+}
 
 // -----------------------------------------------------------------------------
 // Users, Roles & Explicit Permission Overrides (Admin)
@@ -1100,6 +1153,7 @@ export const staffService = {
 
   async createStaff(payload: {
     school_id: string;
+    profile_id?: string | null;
     name: string;
     email?: string | null;
     phone?: string | null;
@@ -1126,6 +1180,7 @@ export const staffService = {
   async updateStaff(
     staffId: string,
     payload: {
+      profile_id?: string | null;
       name: string;
       email?: string | null;
       phone?: string | null;
@@ -1144,6 +1199,21 @@ export const staffService = {
       .single();
     if (error) throw error;
     return data as StaffMember;
+  },
+
+  async setProfileLink(profileId: string, staffId: string | null) {
+    const { error: clearErr } = await supabase
+      .from('staff')
+      .update({ profile_id: null })
+      .eq('profile_id', profileId);
+    if (clearErr) throw clearErr;
+    if (staffId) {
+      const { error: linkErr } = await supabase
+        .from('staff')
+        .update({ profile_id: profileId })
+        .eq('id', staffId);
+      if (linkErr) throw linkErr;
+    }
   },
 
   async deleteOrDeactivateStaff(staffId: string): Promise<{ deleted: boolean; deactivated: boolean }> {
@@ -1222,6 +1292,25 @@ export const staffService = {
     const { data, error } = await supabase
       .from('teacher_assignments')
       .insert({ ...payload, section_id: payload.section_id || null })
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  },
+
+  async updateAssignment(
+    assignmentId: string,
+    payload: {
+      staff_id: string;
+      class_id: string;
+      section_id?: string | null;
+      subject_id: string;
+    }
+  ) {
+    const { data, error } = await supabase
+      .from('teacher_assignments')
+      .update({ ...payload, section_id: payload.section_id || null })
+      .eq('id', assignmentId)
       .select()
       .single();
     if (error) throw error;
@@ -1470,6 +1559,22 @@ export const attendanceService = {
   },
 };
 
+export interface MyTimetableEntry {
+  id: string;
+  room_number: string | null;
+  class_name: string | null;
+  section_name: string | null;
+  period: {
+    period_number: number;
+    label: string;
+    start_time: string;
+    end_time: string;
+    is_break: boolean;
+  } | null;
+  subject: { name: string; code: string } | null;
+  teacher_name: string | null;
+}
+
 export const timetableService = {
   async getPeriods(): Promise<TimetablePeriodRow[]> {
     const { data, error } = await supabase
@@ -1535,6 +1640,219 @@ export const timetableService = {
     const { data, error } = await q;
     if (error) throw error;
     return data ?? [];
+  },
+
+  async getMyTimetable(payload: {
+    profileId: string;
+    role: string | null;
+    dayOfWeek: number;
+    childStudentId?: string | null;
+  }): Promise<{
+    kind: 'teacher' | 'student' | 'parent' | 'unlinked';
+    title: string;
+    subtitle: string;
+    entries: MyTimetableEntry[];
+    children?: Array<{ id: string; name: string; subtitle: string }>;
+    selectedChildId?: string | null;
+  }> {
+    const { profileId, role, dayOfWeek, childStudentId } = payload;
+
+    const loadClassEntries = async (classId: string, sectionId: string | null): Promise<MyTimetableEntry[]> => {
+      let q = supabase
+        .from('timetables')
+        .select(
+          'day_of_week, classes(name), sections(name), timetable_entries(id, room_number, timetable_periods(period_number, label, start_time, end_time, is_break), subjects(name, code), staff(name))'
+        )
+        .eq('class_id', classId)
+        .eq('day_of_week', dayOfWeek);
+      q = sectionId ? q.eq('section_id', sectionId) : q.is('section_id', null);
+      const { data, error } = await q;
+      if (error) throw error;
+
+      const out: MyTimetableEntry[] = [];
+      for (const tt of (data ?? []) as Array<Record<string, unknown>>) {
+        const cls = (tt.classes as { name?: string } | null)?.name ?? null;
+        const sec = (tt.sections as { name?: string } | null)?.name ?? null;
+        const entries = (tt.timetable_entries ?? []) as Array<{
+          id: string;
+          room_number: string | null;
+          timetable_periods?: { period_number: number; label: string; start_time: string; end_time: string; is_break: boolean } | null;
+          subjects?: { name: string; code: string } | null;
+          staff?: { name: string } | null;
+        }>;
+        for (const e of entries) {
+          out.push({
+            id: e.id,
+            room_number: e.room_number,
+            class_name: cls,
+            section_name: sec,
+            period: e.timetable_periods ?? null,
+            subject: e.subjects ?? null,
+            teacher_name: e.staff?.name ?? null,
+          });
+        }
+      }
+      return out.sort((a, b) => (a.period?.period_number ?? 999) - (b.period?.period_number ?? 999));
+    };
+
+    // 1. Student view
+    if (role === 'student') {
+      const { data: student } = await supabase
+        .from('students')
+        .select('id, first_name, last_name, admission_number')
+        .eq('profile_id', profileId)
+        .maybeSingle();
+      if (!student) {
+        return {
+          kind: 'unlinked',
+          title: 'Account Not Linked',
+          subtitle: 'Ask your School Admin to link this login to your Student profile.',
+          entries: [],
+        };
+      }
+      const { data: enr } = await supabase
+        .from('student_enrollments')
+        .select('class_id, section_id, classes(name), sections(name)')
+        .eq('student_id', student.id)
+        .order('enrolled_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!enr) {
+        return {
+          kind: 'student',
+          title: `${student.first_name} ${student.last_name}`.trim(),
+          subtitle: `${student.admission_number} · Not enrolled in a class yet`,
+          entries: [],
+        };
+      }
+      const cls = (enr.classes as { name?: string } | null)?.name ?? 'Class';
+      const sec = (enr.sections as { name?: string } | null)?.name ?? null;
+      const entries = await loadClassEntries(enr.class_id, enr.section_id ?? null);
+      return {
+        kind: 'student',
+        title: `${student.first_name} ${student.last_name}`.trim(),
+        subtitle: `${cls}${sec ? ` · Section ${sec}` : ''} (${student.admission_number})`,
+        entries,
+      };
+    }
+
+    // 2. Parent view
+    if (role === 'parent') {
+      const { data: guardian } = await supabase
+        .from('guardians')
+        .select('id, full_name')
+        .eq('profile_id', profileId)
+        .maybeSingle();
+      if (!guardian) {
+        return {
+          kind: 'unlinked',
+          title: 'Account Not Linked',
+          subtitle: 'Ask your School Admin to link this login to your Guardian profile.',
+          entries: [],
+        };
+      }
+      const { data: links } = await supabase
+        .from('student_guardians')
+        .select('students(id, first_name, last_name, admission_number)')
+        .eq('guardian_id', guardian.id);
+      const children = ((links ?? []) as unknown as Array<{
+        students?:
+          | { id: string; first_name: string; last_name: string; admission_number: string }
+          | Array<{ id: string; first_name: string; last_name: string; admission_number: string }>
+          | null;
+      }>)
+        .map((l) => (Array.isArray(l.students) ? l.students[0] : l.students))
+        .filter((st): st is { id: string; first_name: string; last_name: string; admission_number: string } => Boolean(st))
+        .map((st) => ({
+          id: st.id,
+          name: `${st.first_name} ${st.last_name}`.trim(),
+          subtitle: st.admission_number,
+        }));
+      if (children.length === 0) {
+        return {
+          kind: 'parent',
+          title: guardian.full_name,
+          subtitle: 'No children linked yet',
+          entries: [],
+          children: [],
+        };
+      }
+      const picked = children.find((c) => c.id === childStudentId) ?? children[0];
+      const { data: enr } = await supabase
+        .from('student_enrollments')
+        .select('class_id, section_id, classes(name), sections(name)')
+        .eq('student_id', picked.id)
+        .order('enrolled_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!enr) {
+        return {
+          kind: 'parent',
+          title: picked.name,
+          subtitle: `${picked.subtitle} · No active class enrollment`,
+          entries: [],
+          children,
+          selectedChildId: picked.id,
+        };
+      }
+      const cls = (enr.classes as { name?: string } | null)?.name ?? 'Class';
+      const sec = (enr.sections as { name?: string } | null)?.name ?? null;
+      const entries = await loadClassEntries(enr.class_id, enr.section_id ?? null);
+      return {
+        kind: 'parent',
+        title: picked.name,
+        subtitle: `${cls}${sec ? ` · Section ${sec}` : ''}`,
+        entries,
+        children,
+        selectedChildId: picked.id,
+      };
+    }
+
+    // 3. Teacher / Staff view (fallback for admin/principal if linked to a staff row)
+    const { data: staff } = await supabase
+      .from('staff')
+      .select('id, name, employee_code')
+      .eq('profile_id', profileId)
+      .maybeSingle();
+
+    if (!staff) {
+      return {
+        kind: 'unlinked',
+        title: 'Account Not Linked',
+        subtitle: 'Ask your School Admin to link this user account to a Staff/Teacher record.',
+        entries: [],
+      };
+    }
+
+    const { data, error } = await supabase
+      .from('timetable_entries')
+      .select(
+        'id, room_number, timetables!inner(day_of_week, classes(name), sections(name)), timetable_periods(period_number, label, start_time, end_time, is_break), subjects(name, code), staff(name)'
+      )
+      .eq('teacher_id', staff.id)
+      .eq('timetables.day_of_week', dayOfWeek);
+    if (error) throw error;
+
+    const entries: MyTimetableEntry[] = ((data ?? []) as Array<Record<string, unknown>>).map((row) => {
+      const tt = row.timetables as { classes?: { name?: string } | null; sections?: { name?: string } | null } | null;
+      return {
+        id: String(row.id),
+        room_number: (row.room_number as string | null) ?? null,
+        class_name: tt?.classes?.name ?? null,
+        section_name: tt?.sections?.name ?? null,
+        period: (row.timetable_periods as MyTimetableEntry['period']) ?? null,
+        subject: (row.subjects as MyTimetableEntry['subject']) ?? null,
+        teacher_name: (row.staff as { name?: string } | null)?.name ?? staff.name,
+      };
+    });
+    entries.sort((a, b) => (a.period?.period_number ?? 999) - (b.period?.period_number ?? 999));
+
+    return {
+      kind: 'teacher',
+      title: staff.name,
+      subtitle: `${staff.employee_code} · ${entries.length} period${entries.length === 1 ? '' : 's'} scheduled`,
+      entries,
+    };
   },
 
   async checkConflicts(payload: {

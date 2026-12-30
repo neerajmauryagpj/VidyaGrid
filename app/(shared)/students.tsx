@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text,
   TextInput,
@@ -26,7 +27,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { schoolService, studentsService, type StudentListItem } from '@/services/api';
+import { schoolService, studentsService, usersService, type StudentListItem } from '@/services/api';
 import { studentSchema } from '@/schemas';
 import { PERMISSIONS } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
@@ -44,7 +45,7 @@ import {
 } from '@/components/ui';
 import { BottomDrawer, LoadMoreBar } from '@/components/BottomDrawer';
 import { DatePickerField } from '@/components/DateTimePickerField';
-import { PersonAvatar } from '@/components/PersonSelectField';
+import { PersonAvatar, PersonSelectField, type PersonOption } from '@/components/PersonSelectField';
 import { useAppToast } from '@/hooks/useAppToast';
 
 const STATUS_OPTIONS: Student['status'][] = [
@@ -85,6 +86,16 @@ export default function StudentsScreen() {
   const canArchive = hasPermission(PERMISSIONS.STUDENTS_ARCHIVE);
 
   const [search, setSearch] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await qc.refetchQueries({ type: 'active' });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [qc]);
   // Applied multi-select filters
   const [appliedStatuses, setAppliedStatuses] = useState<Student['status'][]>([]);
   const [appliedClassIds, setAppliedClassIds] = useState<string[]>([]);
@@ -115,6 +126,7 @@ export default function StudentsScreen() {
   const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
 
   // Add / Edit form state
+  const [profileId, setProfileId] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [dob, setDob] = useState('2015-06-15');
@@ -193,6 +205,48 @@ export default function StudentsScreen() {
     staleTime: 0,
   });
 
+  const usersQ = useQuery({
+    queryKey: ['managed-users-link'],
+    queryFn: () => usersService.listUsers(),
+    enabled: drawer.type === 'create' || drawer.type === 'edit' || drawer.type === 'view',
+    staleTime: 0,
+  });
+
+  const linkedProfilesQ = useQuery({
+    queryKey: ['students-linked-profiles'],
+    queryFn: () => studentsService.getLinkedProfileIds(),
+    enabled: drawer.type === 'create' || drawer.type === 'edit',
+    staleTime: 0,
+  });
+
+  const studentUserOptions = useMemo<PersonOption[]>(() => {
+    const taken = new Set<string>();
+    for (const row of linkedProfilesQ.data ?? []) {
+      if (row.profile_id && row.id !== activeStudentId) {
+        taken.add(row.profile_id);
+      }
+    }
+    return (usersQ.data ?? [])
+      .filter((u) => {
+        if (taken.has(u.id)) return false;
+        const roleName = u.user_roles?.[0]?.roles?.name;
+        return roleName === 'student' || u.id === activeStudent?.profile_id;
+      })
+      .sort((a, b) => a.full_name.localeCompare(b.full_name))
+      .map((u) => ({
+        id: u.id,
+        name: u.full_name,
+        subtitle: u.email,
+        badge: u.user_roles?.[0]?.roles?.display_name ?? null,
+        searchText: `${u.full_name} ${u.email} ${u.phone ?? ''}`,
+      }));
+  }, [usersQ.data, linkedProfilesQ.data, activeStudentId, activeStudent?.profile_id]);
+
+  const linkedViewUser = useMemo(() => {
+    if (!activeStudent?.profile_id) return null;
+    return (usersQ.data ?? []).find((u) => u.id === activeStudent.profile_id) ?? null;
+  }, [activeStudent?.profile_id, usersQ.data]);
+
   const activeSession = (sessionsQ.data ?? []).find((s) => s.is_active);
   const currentEnrollment =
     (enrollmentsQ.data ?? []).find((e) => e.status === 'active') ?? enrollmentsQ.data?.[0];
@@ -264,6 +318,7 @@ export default function StudentsScreen() {
   // CRUD Drawer Helpers
   const openCreate = () => {
     setDrawerError(null);
+    setProfileId('');
     setFirstName('');
     setLastName('');
     setDob('2015-06-15');
@@ -290,6 +345,7 @@ export default function StudentsScreen() {
       (s.student_enrollments ?? []).find((e) => e.status === 'active') ??
       s.student_enrollments?.[0];
     setFirstName(s.first_name);
+    setProfileId(s.profile_id ?? '');
     setLastName(s.last_name);
     setDob(s.dob);
     setGender(s.gender);
@@ -316,6 +372,7 @@ export default function StudentsScreen() {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ['students-paged'] }),
       qc.invalidateQueries({ queryKey: ['students-summary'] }),
+      qc.invalidateQueries({ queryKey: ['students-linked-profiles'] }),
       qc.invalidateQueries({ queryKey: ['students'] }),
       qc.invalidateQueries({ queryKey: ['dashboard'] }),
     ]);
@@ -345,6 +402,7 @@ export default function StudentsScreen() {
       if (!parsed.success) throw new Error(parsed.error.issues[0].message);
       return studentsService.createStudent({
         school_id: profile.school_id,
+        profile_id: profileId || null,
         ...parsed.data,
         session_id: activeSession?.id ?? null,
         class_id: classId || null,
@@ -380,6 +438,7 @@ export default function StudentsScreen() {
       if (!parsed.success) throw new Error(parsed.error.issues[0].message);
       const updated = await studentsService.updateStudent(activeStudent.id, {
         ...parsed.data,
+        profile_id: profileId || null,
         status: editStatus,
       });
       const fallbackEnr =
@@ -479,6 +538,14 @@ export default function StudentsScreen() {
         contentContainerStyle={{ padding: 16, paddingBottom: 96 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            colors={['#4338CA']}
+            tintColor="#4338CA"
+          />
+        }
       >
         {/* Compact Student Summary Card */}
         <View
@@ -988,6 +1055,28 @@ export default function StudentsScreen() {
         onClose={() => setDrawer({ type: 'none' })}
         footer={<Button label="Create Student" onPress={() => createMut.mutate()} loading={createMut.isPending} />}
       >
+        <PersonSelectField
+          label="Linked Student Login Account (Optional)"
+          modalTitle="Link Student User Account"
+          value={profileId}
+          onChange={(id) => {
+            setProfileId(id);
+            const picked = (usersQ.data ?? []).find((u) => u.id === id);
+            if (picked) {
+              const parts = picked.full_name.trim().split(/\s+/);
+              if (!firstName.trim()) setFirstName(parts[0] ?? '');
+              if (!lastName.trim() && parts.length > 1) setLastName(parts.slice(1).join(' '));
+              if (!email.trim()) setEmail(picked.email);
+              if (!phone.trim() && picked.phone) setPhone(picked.phone);
+            }
+          }}
+          options={studentUserOptions}
+          placeholder="Select student user account"
+          searchPlaceholder="Search by name, email, or phone..."
+          emptyText="No unlinked student-role accounts available"
+          allowClear
+          clearLabel="No login account linked"
+        />
         <FormField label="First Name *" value={firstName} onChangeText={setFirstName} />
         <FormField label="Last Name *" value={lastName} onChangeText={setLastName} />
         <DatePickerField label="Date of Birth *" value={dob} onChange={setDob} maximumDate={new Date()} />
@@ -1097,6 +1186,12 @@ export default function StudentsScreen() {
                   Emergency: <Text className="font-semibold text-slate-900">{activeStudent.emergency_contact_name} ({activeStudent.emergency_contact_phone ?? '—'})</Text>
                 </Text>
               ) : null}
+              <Text className="text-xs text-slate-600">
+                Login Account:{' '}
+                <Text className="font-semibold text-indigo-700">
+                  {linkedViewUser ? linkedViewUser.email : activeStudent.profile_id ? 'Linked' : 'Not linked'}
+                </Text>
+              </Text>
             </View>
 
             <Text className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Linked Guardians</Text>
@@ -1156,6 +1251,18 @@ export default function StudentsScreen() {
         onClose={() => setDrawer({ type: 'none' })}
         footer={<Button label="Save Changes" onPress={() => updateMut.mutate()} loading={updateMut.isPending} />}
       >
+        <PersonSelectField
+          label="Linked Student Login Account (Optional)"
+          modalTitle="Link Student User Account"
+          value={profileId}
+          onChange={setProfileId}
+          options={studentUserOptions}
+          placeholder="Select student user account"
+          searchPlaceholder="Search by name, email, or phone..."
+          emptyText="No unlinked student-role accounts available"
+          allowClear
+          clearLabel="No login account linked"
+        />
         <FormField label="First Name *" value={firstName} onChangeText={setFirstName} />
         <FormField label="Last Name *" value={lastName} onChangeText={setLastName} />
         <DatePickerField label="Date of Birth *" value={dob} onChange={setDob} maximumDate={new Date()} />

@@ -62,12 +62,35 @@ export function getInitials(name: string | null | undefined): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function humanizeDatabaseError(raw: string): string {
+  const lower = raw.toLowerCase();
+  if (lower.includes('uq_timetable_period')) {
+    return 'This period is already scheduled for this class on the selected day. Edit the existing entry or pick another period.';
+  }
+  if (lower.includes('uq_timetable_period_number')) {
+    return 'A period with this number already exists. Please use a different period number.';
+  }
+  if (lower.includes('uq_staff_attendance_date')) {
+    return 'Attendance for this staff member on the selected date already exists.';
+  }
+  if (lower.includes('uq_student_attendance_date')) {
+    return 'Attendance for this student on the selected date already exists.';
+  }
+  if (lower.includes('uq_student_session_enrollment')) {
+    return 'This student is already enrolled in the selected academic session.';
+  }
+  if (lower.includes('duplicate key value violates unique constraint')) {
+    return 'This record already exists. Please check for duplicates or edit the existing entry.';
+  }
+  return raw;
+}
+
 export function getErrorMessage(error: unknown, fallback = 'Something went wrong. Please try again.'): string {
   if (!error) return fallback;
-  if (typeof error === 'string') return error;
-  if (error instanceof Error) return error.message || fallback;
+  if (typeof error === 'string') return humanizeDatabaseError(error);
+  if (error instanceof Error) return humanizeDatabaseError(error.message || fallback);
   if (typeof error === 'object' && 'message' in error) {
-    return String((error as { message: unknown }).message) || fallback;
+    return humanizeDatabaseError(String((error as { message: unknown }).message) || fallback);
   }
   return fallback;
 }
