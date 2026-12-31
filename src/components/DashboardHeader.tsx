@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
-import { Modal, Pressable, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Image, Modal, Pressable, Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bell, ChevronDown, Globe, LogOut, ShieldCheck } from 'lucide-react-native';
 import { ROLE_ACCENT_COLORS, ROLE_HOME_ROUTES, ROLE_LABELS, type AppRole } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
 import { getInitials } from '@/utils/format';
+import { getAvatarPublicUrl } from '@/utils/avatar';
 import { ConfirmDialog } from './ui';
 
 export function DashboardHeader({ subtitle }: { subtitle?: string }) {
@@ -13,7 +14,13 @@ export function DashboardHeader({ subtitle }: { subtitle?: string }) {
   const queryClient = useQueryClient();
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [signOutVisible, setSignOutVisible] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const accent = activeRole ? ROLE_ACCENT_COLORS[activeRole] : '#002776';
+  const avatarUrl = !avatarFailed ? getAvatarPublicUrl(profile?.avatar_path) : null;
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [profile?.avatar_path]);
 
   const handleSelectRole = (role: AppRole) => {
     setActiveRole(role);
@@ -29,14 +36,23 @@ export function DashboardHeader({ subtitle }: { subtitle?: string }) {
           activeOpacity={0.82}
           accessibilityRole="button"
           accessibilityLabel="Open Profile"
-          className="mr-3 h-11 w-11 items-center justify-center rounded-2xl"
+          className="mr-3 h-11 w-11 items-center justify-center overflow-hidden rounded-2xl"
           style={{
             backgroundColor: 'rgba(255, 255, 255, 0.22)',
             borderWidth: 1,
             borderColor: 'rgba(255, 255, 255, 0.35)',
           }}
         >
-          <Text className="text-sm font-bold text-white">{getInitials(profile?.full_name)}</Text>
+          {avatarUrl ? (
+            <Image
+              source={{ uri: avatarUrl }}
+              resizeMode="cover"
+              style={{ width: '100%', height: '100%' }}
+              onError={() => setAvatarFailed(true)}
+            />
+          ) : (
+            <Text className="text-sm font-bold text-white">{getInitials(profile?.full_name)}</Text>
+          )}
         </TouchableOpacity>
         <View className="flex-1">
           <TouchableOpacity

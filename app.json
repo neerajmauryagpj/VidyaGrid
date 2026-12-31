@@ -44,6 +44,13 @@
           "backgroundColor": "#FFFFFF"
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow VidyaGrid to access your photos so you can choose a profile picture.",
+          "cameraPermission": "Allow VidyaGrid to use your camera so you can take a profile picture."
+        }
+      ],
       "@react-native-community/datetimepicker"
     ],
     "experiments": {

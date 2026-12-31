@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
   Building2,
+  Camera,
   ChevronRight,
   Eye,
   EyeOff,
   Globe,
+  Image as ImageIcon,
   KeyRound,
   LogOut,
   Mail,
@@ -16,6 +18,7 @@ import {
   Phone,
   Shield,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react-native';
 import { supabase } from '@/services/supabase';
 import { schoolService } from '@/services/api';
@@ -24,6 +27,13 @@ import type { SupportedLocale } from '@/utils/i18n';
 import { useAuth } from '@/providers/AuthProvider';
 import { useAppToast } from '@/hooks/useAppToast';
 import { formatDate, getErrorMessage } from '@/utils/format';
+import {
+  formatKb,
+  getAvatarPublicUrl,
+  pickProfilePhoto,
+  removeProfileAvatar,
+  uploadProfileAvatar,
+} from '@/utils/avatar';
 import {
   Badge,
   Button,
@@ -65,6 +75,60 @@ export default function ProfileScreen() {
 
   // Sign out dialog
   const [signOutOpen, setSignOutOpen] = useState(false);
+
+  // Profile photo picker drawer
+  const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
+  const [photoRemoveOpen, setPhotoRemoveOpen] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  const avatarUrl = getAvatarPublicUrl(profile?.avatar_path);
+
+  const handlePickPhoto = async (source: 'camera' | 'gallery') => {
+    if (!profile?.id || !profile?.auth_user_id) {
+      appToast.error('Profile not loaded yet.');
+      return;
+    }
+    setPhotoSheetOpen(false);
+    try {
+      const localUri = await pickProfilePhoto(source);
+      if (!localUri) return;
+      setUploadingPhoto(true);
+      const result = await uploadProfileAvatar({
+        authUserId: profile.auth_user_id,
+        profileId: profile.id,
+        localUri,
+        previousPath: profile.avatar_path,
+      });
+      await refreshAccess();
+      appToast.success(
+        `Profile photo updated (${formatKb(result.sizeBytes)}).`,
+        'Photo Saved'
+      );
+    } catch (err) {
+      appToast.error(getErrorMessage(err), 'Photo Upload Failed');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const removePhotoMut = useMutation({
+    mutationFn: async () => {
+      if (!profile?.id) throw new Error('Profile not loaded.');
+      await removeProfileAvatar({
+        profileId: profile.id,
+        currentPath: profile.avatar_path,
+      });
+    },
+    onSuccess: async () => {
+      setPhotoRemoveOpen(false);
+      await refreshAccess();
+      appToast.success('Profile photo removed.');
+    },
+    onError: (err) => {
+      setPhotoRemoveOpen(false);
+      appToast.error(getErrorMessage(err), 'Unable to Remove Photo');
+    },
+  });
 
   const schoolQ = useQuery({
     queryKey: ['school-profile'],
@@ -159,8 +223,60 @@ export default function ProfileScreen() {
     <Screen edges={['bottom', 'left', 'right']}>
       {/* Hero Identity Card */}
       <Card className="mb-3 items-center px-5 py-6">
-        <PersonAvatar name={profile?.full_name ?? 'User'} size={72} />
-        <Text className="mt-3 text-lg font-extrabold text-slate-900" numberOfLines={1}>
+        <TouchableOpacity
+          onPress={() => !uploadingPhoto && setPhotoSheetOpen(true)}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Change profile photo"
+          className="relative"
+        >
+          <PersonAvatar name={profile?.full_name ?? 'User'} avatarUrl={avatarUrl} size={84} />
+          {uploadingPhoto ? (
+            <View
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                borderRadius: 42,
+                backgroundColor: 'rgba(15, 23, 42, 0.5)',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            </View>
+          ) : (
+            <View
+              style={{
+                position: 'absolute',
+                right: -2,
+                bottom: -2,
+                width: 28,
+                height: 28,
+                borderRadius: 14,
+                backgroundColor: '#002776',
+                borderWidth: 2,
+                borderColor: '#FFFFFF',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Camera size={13} color="#FFFFFF" />
+            </View>
+          )}
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => !uploadingPhoto && setPhotoSheetOpen(true)}
+          activeOpacity={0.75}
+          className="mt-2"
+        >
+          <Text className="text-[11px] font-semibold text-indigo-700">
+            {uploadingPhoto ? 'Optimizing & uploading...' : avatarUrl ? 'Change Photo' : 'Add Profile Photo'}
+          </Text>
+        </TouchableOpacity>
+        <Text className="mt-1.5 text-lg font-extrabold text-slate-900" numberOfLines={1}>
           {profile?.full_name ?? 'VidyaGrid User'}
         </Text>
         <Text className="mt-0.5 text-xs text-slate-500" numberOfLines={1}>
@@ -488,6 +604,76 @@ export default function ProfileScreen() {
           await signOut();
           router.replace('/(auth)/login' as never);
         }}
+      />
+
+      {/* Profile Photo Action Sheet */}
+      <BottomDrawer
+        visible={photoSheetOpen}
+        title="Profile Photo"
+        subtitle="Crop & adjust before upload · Auto-compressed to ≤ 40 KB"
+        onClose={() => setPhotoSheetOpen(false)}
+      >
+        <View className="gap-2.5 pb-2">
+          <TouchableOpacity
+            onPress={() => void handlePickPhoto('camera')}
+            activeOpacity={0.8}
+            className="flex-row items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3"
+          >
+            <View className="h-9 w-9 items-center justify-center rounded-lg bg-indigo-50">
+              <Camera size={18} color="#002776" />
+            </View>
+            <View className="ml-3 flex-1">
+              <Text className="text-sm font-bold text-slate-900">Take Photo</Text>
+              <Text className="text-[11px] text-slate-500">Open camera, adjust & crop to square</Text>
+            </View>
+            <ChevronRight size={16} color="#94A3B8" />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => void handlePickPhoto('gallery')}
+            activeOpacity={0.8}
+            className="flex-row items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3"
+          >
+            <View className="h-9 w-9 items-center justify-center rounded-lg bg-indigo-50">
+              <ImageIcon size={18} color="#002776" />
+            </View>
+            <View className="ml-3 flex-1">
+              <Text className="text-sm font-bold text-slate-900">Choose from Gallery</Text>
+              <Text className="text-[11px] text-slate-500">Pick an existing photo, adjust & crop</Text>
+            </View>
+            <ChevronRight size={16} color="#94A3B8" />
+          </TouchableOpacity>
+
+          {avatarUrl ? (
+            <TouchableOpacity
+              onPress={() => {
+                setPhotoSheetOpen(false);
+                setTimeout(() => setPhotoRemoveOpen(true), 120);
+              }}
+              activeOpacity={0.8}
+              className="flex-row items-center rounded-xl border border-red-200 bg-red-50 px-3.5 py-3"
+            >
+              <View className="h-9 w-9 items-center justify-center rounded-lg bg-red-100">
+                <Trash2 size={18} color="#DC2626" />
+              </View>
+              <View className="ml-3 flex-1">
+                <Text className="text-sm font-bold text-red-700">Remove Photo</Text>
+                <Text className="text-[11px] text-red-600">Switch back to initials avatar</Text>
+              </View>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </BottomDrawer>
+
+      <ConfirmDialog
+        visible={photoRemoveOpen}
+        title="Remove Profile Photo?"
+        message="Your profile photo will be deleted and replaced with your initials."
+        confirmLabel="Remove"
+        destructive
+        loading={removePhotoMut.isPending}
+        onConfirm={() => removePhotoMut.mutate()}
+        onCancel={() => setPhotoRemoveOpen(false)}
       />
     </Screen>
   );
