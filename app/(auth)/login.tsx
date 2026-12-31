@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   Text,
@@ -9,7 +10,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, GraduationCap, Mail, ShieldCheck } from 'lucide-react-native';
+import { Eye, EyeOff, Mail, ShieldCheck } from 'lucide-react-native';
 import { z } from 'zod';
 import { loginSchema } from '@/schemas';
 import { authService } from '@/services/api';
@@ -17,6 +18,8 @@ import { useAuth } from '@/providers/AuthProvider';
 import { getErrorMessage } from '@/utils/format';
 import { Button, Card, FormField, Screen } from '@/components/ui';
 import { useAppToast } from '@/hooks/useAppToast';
+
+const APP_LOGO = require('../../assets/images/app_icon.png');
 
 type LoginForm = z.infer<typeof loginSchema>;
 
@@ -83,27 +86,36 @@ export default function LoginScreen() {
         <View className="mb-7 items-center">
           <View
             style={{
-              width: 68,
-              height: 68,
-              borderRadius: 22,
-              backgroundColor: 'rgba(255, 255, 255, 0.2)',
-              borderWidth: 1.5,
-              borderColor: 'rgba(255, 255, 255, 0.38)',
+              width: 82,
+              height: 82,
+              borderRadius: 24,
+              backgroundColor: '#FFFFFF',
+              padding: 6,
               alignItems: 'center',
               justifyContent: 'center',
               marginBottom: 14,
+              shadowColor: '#0F172A',
+              shadowOpacity: 0.16,
+              shadowRadius: 14,
+              shadowOffset: { width: 0, height: 6 },
+              elevation: 6,
             }}
           >
-            <GraduationCap size={36} color="#FFFFFF" strokeWidth={2} />
+            <Image
+              source={APP_LOGO}
+              resizeMode="contain"
+              style={{ width: '100%', height: '100%', borderRadius: 18 }}
+              accessibilityLabel="VidyaGrid school logo"
+            />
           </View>
           <Text className="text-3xl font-extrabold tracking-tight text-white">
             VidyaGrid
           </Text>
           <Text
-            style={{ color: 'rgba(255, 255, 255, 0.88)' }}
-            className="mt-1 text-xs font-medium"
+            style={{ color: 'rgba(255, 255, 255, 0.9)' }}
+            className="mt-1 text-xs font-medium tracking-wide"
           >
-            Single-School ERP · Secure Role-Based Access
+            Learn · Track · Grow
           </Text>
         </View>
 
@@ -206,7 +218,7 @@ export default function LoginScreen() {
         <View className="mt-6 flex-row items-center justify-center">
           <ShieldCheck size={14} color="#64748B" />
           <Text className="ml-1.5 text-[11px] text-slate-500">
-            Protected by Supabase Auth & PostgreSQL RLS
+            Secure School Portal
           </Text>
         </View>
       </KeyboardAvoidingView>
