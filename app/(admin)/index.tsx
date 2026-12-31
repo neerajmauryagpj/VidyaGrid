@@ -61,8 +61,8 @@ export default function AdminDashboardScreen() {
               label="Total Students"
               value={data.total_students}
               hint={`${data.total_classes} classes · ${data.total_sections} sections`}
-              icon={<GraduationCap size={16} color="#4338CA" />}
-              accentColor="#4338CA"
+              icon={<GraduationCap size={16} color="#002776" />}
+              accentColor="#002776"
               onPress={() => nav('/(shared)/students')}
             />
             <StatCard
@@ -120,7 +120,7 @@ export default function AdminDashboardScreen() {
             <SectionHeader title="Attendance Trend" subtitle="Last 7 days (%)" />
             <MiniBarChart
               data={data.attendance_trend}
-              color="#4338CA"
+              color="#002776"
               formatValue={(v) => `${Math.round(v)}%`}
             />
           </Card>
@@ -132,8 +132,8 @@ export default function AdminDashboardScreen() {
 
           <SectionHeader title="School Modules" subtitle="Role-authorized school operations" />
           <View className="flex-row flex-wrap justify-between">
-            <ModuleTile label="School Setup" subtitle="Sessions & classes" icon={<School size={18} color="#4338CA" />} onPress={() => nav('/(shared)/academics')} />
-            <ModuleTile label="School Settings" subtitle="Info & config" icon={<Settings size={18} color="#4F46E5" />} color="#4F46E5" onPress={() => nav('/(shared)/school-settings')} />
+            <ModuleTile label="School Setup" subtitle="Sessions & classes" icon={<School size={18} color="#002776" />} onPress={() => nav('/(shared)/academics')} />
+            <ModuleTile label="School Settings" subtitle="Info & config" icon={<Settings size={18} color="#0A3D9E" />} color="#0A3D9E" onPress={() => nav('/(shared)/school-settings')} />
             <ModuleTile label="Admissions" subtitle="Enquiries & forms" icon={<UserPlus size={18} color="#B45309" />} color="#B45309" onPress={() => nav('/(shared)/admissions')} />
             <ModuleTile label="Students" subtitle="Profiles & guardians" icon={<Users size={18} color="#0284C7" />} color="#0284C7" onPress={() => nav('/(shared)/students')} />
             <ModuleTile label="Staff & HR" subtitle="Attendance, leave & payroll" icon={<UserCheck size={18} color="#0D9488" />} color="#0D9488" onPress={() => nav('/(shared)/staff')} />
@@ -148,8 +148,8 @@ export default function AdminDashboardScreen() {
             <ModuleTile label="Reports" subtitle="Exports & analytics" icon={<BarChart3 size={18} color="#334155" />} color="#334155" onPress={() => nav('/(shared)/reports')} />
             <ModuleTile label="Inventory" subtitle="Stock ledger" icon={<Package size={18} color="#475569" />} color="#475569" onPress={() => nav('/(shared)/inventory')} />
             <ModuleTile label="Certificates" subtitle="Templates & issued" icon={<FileCheck2 size={18} color="#0F766E" />} color="#0F766E" onPress={() => nav('/(shared)/certificates')} />
-            <ModuleTile label="Users & Roles" subtitle="RBAC & overrides" icon={<Shield size={18} color="#4338CA" />} color="#4338CA" onPress={() => nav('/(shared)/users')} />
-            <ModuleTile label="Audit Logs" subtitle="Security trail" icon={<Shield size={18} color="#3730A3" />} color="#3730A3" onPress={() => nav('/(shared)/audit-logs')} />
+            <ModuleTile label="Users & Roles" subtitle="RBAC & overrides" icon={<Shield size={18} color="#002776" />} color="#002776" onPress={() => nav('/(shared)/users')} />
+            <ModuleTile label="Audit Logs" subtitle="Security trail" icon={<Shield size={18} color="#001F5E" />} color="#001F5E" onPress={() => nav('/(shared)/audit-logs')} />
           </View>
 
           <Card className="mb-4 mt-2">

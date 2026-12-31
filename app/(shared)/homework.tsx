@@ -443,7 +443,7 @@ export default function HomeworkScreen() {
                 <Card key={m.id} className="mb-2.5">
                   <View className="flex-row items-center justify-between">
                     <View className="flex-1 flex-row items-center pr-2">
-                      <FileText size={18} color="#4338CA" />
+                      <FileText size={18} color="#002776" />
                       <View className="ml-2.5 flex-1">
                         <Text className="text-sm font-semibold text-slate-900">{m.title}</Text>
                         <Text className="text-[11px] text-slate-500">{m.subjects?.name} · {m.classes?.name}</Text>
@@ -501,7 +501,7 @@ export default function HomeworkScreen() {
               value={hwForm.class_id}
               onChange={(id) => setHwForm((f) => ({ ...f, class_id: id, section_id: '' }))}
               options={classOptions}
-              icon={<GraduationCap size={15} color="#4338CA" />}
+              icon={<GraduationCap size={15} color="#002776" />}
             />
           </View>
           <View className="flex-1">
@@ -513,7 +513,7 @@ export default function HomeworkScreen() {
               placeholder="No Section"
               allowClear
               clearLabel="No Section (Class-level)"
-              icon={<Layers size={15} color={hwForm.section_id ? '#4338CA' : '#94A3B8'} />}
+              icon={<Layers size={15} color={hwForm.section_id ? '#002776' : '#94A3B8'} />}
             />
           </View>
         </View>
@@ -599,7 +599,7 @@ export default function HomeworkScreen() {
               value={matForm.class_id}
               onChange={(id) => setMatForm((f) => ({ ...f, class_id: id }))}
               options={classOptions}
-              icon={<GraduationCap size={15} color="#4338CA" />}
+              icon={<GraduationCap size={15} color="#002776" />}
             />
           </View>
           <View className="flex-1">

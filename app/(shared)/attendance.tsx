@@ -54,7 +54,7 @@ const STATUS_META: Record<
   absent: { short: 'A', label: 'Absent', bg: '#FEE2E2', border: '#DC2626', text: '#B91C1C' },
   late: { short: 'L', label: 'Late', bg: '#FEF3C7', border: '#D97706', text: '#B45309' },
   half_day: { short: 'HD', label: 'Half Day', bg: '#E0F2FE', border: '#0284C7', text: '#0369A1' },
-  leave: { short: 'LV', label: 'Leave', bg: '#EEF2FF', border: '#4338CA', text: '#3730A3' },
+  leave: { short: 'LV', label: 'Leave', bg: '#EFF4FF', border: '#002776', text: '#001F5E' },
 };
 const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -423,7 +423,7 @@ export default function AttendanceScreen() {
         >
           <SlidersHorizontal
             size={16}
-            color={filterButton.count > 0 ? '#4338CA' : '#475569'}
+            color={filterButton.count > 0 ? '#002776' : '#475569'}
           />
           {filterButton.count > 0 ? (
             <View className="absolute -right-1 -top-1 h-4 min-w-[16px] items-center justify-center rounded-full bg-indigo-700 px-1">
@@ -749,7 +749,7 @@ export default function AttendanceScreen() {
                 <Text className="text-[11px] font-semibold text-indigo-700">
                   {sectionLabelFor(monthlySectionFilter)}
                 </Text>
-                <X size={11} color="#4338CA" style={{ marginLeft: 4 }} />
+                <X size={11} color="#002776" style={{ marginLeft: 4 }} />
               </TouchableOpacity>
             </View>
           ) : null}
@@ -801,7 +801,7 @@ export default function AttendanceScreen() {
                       <Text className="text-[11px] font-bold text-indigo-700">LV: {row.leave_days}</Text>
                     </View>
                     <View className="mt-1.5 flex-row items-center justify-end">
-                      <CalendarDays size={12} color="#4338CA" />
+                      <CalendarDays size={12} color="#002776" />
                       <Text className="ml-1 text-[10px] font-semibold text-indigo-700">
                         Tap to view monthly calendar
                       </Text>
@@ -987,7 +987,7 @@ export default function AttendanceScreen() {
                               borderRadius: 10,
                               borderWidth: isSelected ? 2 : 1,
                               borderColor: isSelected
-                                ? '#4338CA'
+                                ? '#002776'
                                 : meta
                                 ? meta.border
                                 : isToday

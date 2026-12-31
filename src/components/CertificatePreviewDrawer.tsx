@@ -57,7 +57,7 @@ const TYPE_ACCENTS: Record<
   string,
   { border: string; softBg: string; text: string; sealBg: string; badgeTone: 'brand' | 'warning' | 'success' | 'info' | 'neutral' }
 > = {
-  bonafide: { border: '#4338CA', softBg: '#EEF2FF', text: '#3730A3', sealBg: '#4338CA', badgeTone: 'brand' },
+  bonafide: { border: '#002776', softBg: '#EFF4FF', text: '#001F5E', sealBg: '#002776', badgeTone: 'brand' },
   transfer: { border: '#B45309', softBg: '#FEF3C7', text: '#92400E', sealBg: '#B45309', badgeTone: 'warning' },
   character: { border: '#059669', softBg: '#D1FAE5', text: '#065F46', sealBg: '#059669', badgeTone: 'success' },
   completion: { border: '#0284C7', softBg: '#E0F2FE', text: '#075985', sealBg: '#0284C7', badgeTone: 'info' },
@@ -865,7 +865,7 @@ export function CertificatePreviewDrawer({
                 onPress={() => void handleCopyRef()}
                 className="mt-3 flex-row items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 py-2.5"
               >
-                <Copy size={14} color="#4338CA" />
+                <Copy size={14} color="#002776" />
                 <Text className="ml-1.5 text-xs font-bold text-indigo-700">
                   Copy Certificate Number
                 </Text>

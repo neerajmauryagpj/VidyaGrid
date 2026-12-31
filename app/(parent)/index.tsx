@@ -52,7 +52,7 @@ export default function ParentDashboardScreen() {
           <View className="flex-row flex-wrap justify-between">
             <ModuleTile label="Fees & Receipts" subtitle="View dues" icon={<Wallet size={18} color="#059669" />} color="#059669" onPress={() => nav('/(shared)/fees')} />
             <ModuleTile label="Homework" subtitle="Assignments" icon={<BookOpen size={18} color="#7C3AED" />} color="#7C3AED" onPress={() => nav('/(shared)/homework')} />
-            <ModuleTile label="Report Cards" subtitle="Published results" icon={<FileSpreadsheet size={18} color="#4338CA" />} onPress={() => nav('/(shared)/exams')} />
+            <ModuleTile label="Report Cards" subtitle="Published results" icon={<FileSpreadsheet size={18} color="#002776" />} onPress={() => nav('/(shared)/exams')} />
             <ModuleTile label="Timetable" subtitle="Class schedule" icon={<CalendarClock size={18} color="#0D9488" />} color="#0D9488" onPress={() => nav('/(shared)/timetable')} />
             <ModuleTile label="Transport" subtitle="Route details" icon={<Bus size={18} color="#D97706" />} color="#D97706" onPress={() => nav('/(shared)/transport')} />
             <ModuleTile label="Notices" subtitle="School updates" icon={<Megaphone size={18} color="#0284C7" />} color="#0284C7" onPress={() => nav('/(shared)/notices')} />

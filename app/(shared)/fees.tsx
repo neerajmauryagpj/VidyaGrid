@@ -1005,7 +1005,7 @@ export default function FeesScreen() {
           }}
           options={feeCategoryOptions}
           placeholder="Select fee category"
-          icon={<Wallet size={15} color="#4338CA" />}
+          icon={<Wallet size={15} color="#002776" />}
         />
         <FormField
           label="Description *"
@@ -1206,7 +1206,7 @@ export default function FeesScreen() {
           onChange={(id) => setExpForm((f) => ({ ...f, category_id: id }))}
           options={expCategoryOptions}
           placeholder="Select category"
-          icon={<Wallet size={15} color="#4338CA" />}
+          icon={<Wallet size={15} color="#002776" />}
         />
         <FormField
           label="Title *"

@@ -314,7 +314,7 @@ export default function TransportScreen() {
               {filteredVehicles.slice(0, limit).map((v) => (
                 <Card key={v.id} className="mb-2.5 flex-row items-center justify-between">
                   <View className="flex-1 flex-row items-center pr-2">
-                    <Bus size={18} color="#4338CA" />
+                    <Bus size={18} color="#002776" />
                     <View className="ml-2.5">
                       <Text className="text-sm font-bold text-slate-900">{v.vehicle_number}</Text>
                       <Text className="text-[11px] text-slate-500 capitalize">{v.vehicle_type} · {v.capacity} seats</Text>
@@ -395,8 +395,8 @@ export default function TransportScreen() {
       <BottomDrawer visible={routeOpen} title={editingRouteId ? 'Edit Route' : 'Add Route'} error={routeErr} onClose={() => setRouteOpen(false)} footer={<Button label="Save Route" loading={saveRouteMut.isPending} onPress={() => saveRouteMut.mutate()} />}>
         <FormField label="Route Name *" value={routeForm.name} onChangeText={(v) => setRouteForm((f) => ({ ...f, name: v }))} placeholder="e.g. North City Express" />
         <FormField label="Monthly Fee (INR) *" value={routeForm.monthly_fee} onChangeText={(v) => setRouteForm((f) => ({ ...f, monthly_fee: v }))} keyboardType="numeric" />
-        <SelectDropdown label="Vehicle (Optional)" value={routeForm.vehicle_id} onChange={(id) => setRouteForm((f) => ({ ...f, vehicle_id: id }))} options={vehicleOptions} allowClear clearLabel="Unassigned" icon={<Bus size={15} color="#4338CA" />} />
-        <SelectDropdown label="Driver (Optional)" value={routeForm.driver_id} onChange={(id) => setRouteForm((f) => ({ ...f, driver_id: id }))} options={driverOptions} allowClear clearLabel="Unassigned" icon={<UserCheck size={15} color="#4338CA" />} />
+        <SelectDropdown label="Vehicle (Optional)" value={routeForm.vehicle_id} onChange={(id) => setRouteForm((f) => ({ ...f, vehicle_id: id }))} options={vehicleOptions} allowClear clearLabel="Unassigned" icon={<Bus size={15} color="#002776" />} />
+        <SelectDropdown label="Driver (Optional)" value={routeForm.driver_id} onChange={(id) => setRouteForm((f) => ({ ...f, driver_id: id }))} options={driverOptions} allowClear clearLabel="Unassigned" icon={<UserCheck size={15} color="#002776" />} />
       </BottomDrawer>
 
       <BottomDrawer visible={vehicleOpen} title="Add Vehicle" error={vehicleErr} onClose={() => setVehicleOpen(false)} footer={<Button label="Save Vehicle" loading={saveVehicleMut.isPending} onPress={() => saveVehicleMut.mutate()} />}>
@@ -413,7 +413,7 @@ export default function TransportScreen() {
 
       <BottomDrawer visible={assignOpen} title="Assign Student to Route" error={assignErr} onClose={() => setAssignOpen(false)} footer={<Button label="Assign Route" loading={assignMut.isPending} onPress={() => assignMut.mutate()} />}>
         <PersonSelectField label="Student *" value={assignForm.student_id} onChange={(id) => setAssignForm((f) => ({ ...f, student_id: id }))} options={studentOptions} placeholder="Select student" />
-        <SelectDropdown label="Route *" value={assignForm.route_id} onChange={(id) => setAssignForm((f) => ({ ...f, route_id: id }))} options={routeOptions} icon={<Bus size={15} color="#4338CA" />} />
+        <SelectDropdown label="Route *" value={assignForm.route_id} onChange={(id) => setAssignForm((f) => ({ ...f, route_id: id }))} options={routeOptions} icon={<Bus size={15} color="#002776" />} />
       </BottomDrawer>
 
       <ConfirmDialog

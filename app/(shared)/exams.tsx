@@ -619,7 +619,7 @@ export default function ExamsScreen() {
           options={examTypeOptions}
           allowClear
           clearLabel="General / Custom"
-          icon={<Award size={15} color="#4338CA" />}
+          icon={<Award size={15} color="#002776" />}
         />
         <DatePickerField
           label="Start Date *"
@@ -646,14 +646,14 @@ export default function ExamsScreen() {
           value={esForm.examination_id}
           onChange={(id) => setEsForm((f) => ({ ...f, examination_id: id }))}
           options={examOptions}
-          icon={<Award size={15} color="#4338CA" />}
+          icon={<Award size={15} color="#002776" />}
         />
         <SelectDropdown
           label="Class *"
           value={esForm.class_id}
           onChange={(id) => setEsForm((f) => ({ ...f, class_id: id }))}
           options={classOptions}
-          icon={<GraduationCap size={15} color="#4338CA" />}
+          icon={<GraduationCap size={15} color="#002776" />}
         />
         <SelectDropdown
           label="Subject *"
@@ -742,7 +742,7 @@ export default function ExamsScreen() {
           value={cardForm.examination_id}
           onChange={(id) => setCardForm((f) => ({ ...f, examination_id: id }))}
           options={examOptions}
-          icon={<Award size={15} color="#4338CA" />}
+          icon={<Award size={15} color="#002776" />}
         />
         <PersonSelectField
           label="Student *"

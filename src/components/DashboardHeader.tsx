@@ -13,7 +13,7 @@ export function DashboardHeader({ subtitle }: { subtitle?: string }) {
   const queryClient = useQueryClient();
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [signOutVisible, setSignOutVisible] = useState(false);
-  const accent = activeRole ? ROLE_ACCENT_COLORS[activeRole] : '#4338CA';
+  const accent = activeRole ? ROLE_ACCENT_COLORS[activeRole] : '#002776';
 
   const handleSelectRole = (role: AppRole) => {
     setActiveRole(role);

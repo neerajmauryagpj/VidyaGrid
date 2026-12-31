@@ -22,7 +22,7 @@ function AppShell() {
   const { isLoading, isAccessLoading } = useAuth();
 
   return (
-    <View style={{ flex: 1, minHeight: 0, backgroundColor: '#F8FAFC' }}>
+    <View style={{ flex: 1, minHeight: 0, backgroundColor: '#F4F9FF' }}>
       <View style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <Stack
           screenOptions={{
@@ -30,7 +30,7 @@ function AppShell() {
             animation: 'fade',
             animationDuration: 180,
             freezeOnBlur: false,
-            contentStyle: { backgroundColor: '#F8FAFC' },
+            contentStyle: { backgroundColor: '#F4F9FF' },
           }}
         >
           <Stack.Screen name="index" />

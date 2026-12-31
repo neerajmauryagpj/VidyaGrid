@@ -397,7 +397,7 @@ export default function SchoolSettingsScreen() {
           className={`flex-1 flex-row items-center justify-center gap-1.5 rounded-lg py-1.5 ${tab === 'info' ? 'bg-white' : 'bg-transparent'}`}
           style={tab === 'info' ? { elevation: 1 } : undefined}
         >
-          <Building2 size={13} color={tab === 'info' ? '#4338CA' : '#475569'} />
+          <Building2 size={13} color={tab === 'info' ? '#002776' : '#475569'} />
           <Text className={`text-xs font-bold ${tab === 'info' ? 'text-indigo-700' : 'text-slate-600'}`}>
             School Info
           </Text>
@@ -407,7 +407,7 @@ export default function SchoolSettingsScreen() {
           className={`flex-1 flex-row items-center justify-center gap-1.5 rounded-lg py-1.5 ${tab === 'config' ? 'bg-white' : 'bg-transparent'}`}
           style={tab === 'config' ? { elevation: 1 } : undefined}
         >
-          <SlidersHorizontal size={13} color={tab === 'config' ? '#4338CA' : '#475569'} />
+          <SlidersHorizontal size={13} color={tab === 'config' ? '#002776' : '#475569'} />
           <Text className={`text-xs font-bold ${tab === 'config' ? 'text-indigo-700' : 'text-slate-600'}`}>
             Configuration
           </Text>
@@ -420,7 +420,7 @@ export default function SchoolSettingsScreen() {
             step={1}
             title="School Identity"
             subtitle="Displayed on headers, receipts & certificates"
-            icon={<Building2 size={15} color="#4338CA" />}
+            icon={<Building2 size={15} color="#002776" />}
             defaultExpanded
           >
             <FormField
@@ -458,7 +458,7 @@ export default function SchoolSettingsScreen() {
             step={2}
             title="Contact Details"
             subtitle="Official phone, email & website"
-            icon={<Phone size={15} color="#4338CA" />}
+            icon={<Phone size={15} color="#002776" />}
             defaultExpanded
           >
             <FormField
@@ -492,7 +492,7 @@ export default function SchoolSettingsScreen() {
             step={3}
             title="Campus Address"
             subtitle="Location shown on official documents"
-            icon={<MapPin size={15} color="#4338CA" />}
+            icon={<MapPin size={15} color="#002776" />}
             defaultExpanded
           >
             <FormField
@@ -536,7 +536,7 @@ export default function SchoolSettingsScreen() {
             step={4}
             title="Regional Defaults"
             subtitle="Timezone, currency & default language"
-            icon={<Globe size={15} color="#4338CA" />}
+            icon={<Globe size={15} color="#002776" />}
             defaultExpanded={false}
           >
             <Text className="mb-1.5 text-xs font-semibold text-slate-600">Timezone</Text>
@@ -616,7 +616,7 @@ export default function SchoolSettingsScreen() {
           <Card className="mb-3 p-3.5">
             <View className="mb-2 flex-row items-center justify-between">
               <View className="flex-row items-center gap-2">
-                <Clock size={16} color="#4338CA" />
+                <Clock size={16} color="#002776" />
                 <Text className="text-sm font-bold text-slate-900">School Timings</Text>
               </View>
               {formatDuration(startTime, closeTime) ? (
@@ -650,7 +650,7 @@ export default function SchoolSettingsScreen() {
 
           <Card className="mb-3 p-3.5">
             <View className="mb-2.5 flex-row items-center gap-2">
-              <CalendarDays size={16} color="#4338CA" />
+              <CalendarDays size={16} color="#002776" />
               <Text className="text-sm font-bold text-slate-900">Working Days</Text>
             </View>
             <Text className="mb-2.5 text-xs text-slate-500">
@@ -679,7 +679,7 @@ export default function SchoolSettingsScreen() {
 
           <Card className="mb-3 p-3.5">
             <View className="mb-2 flex-row items-center gap-2">
-              <SlidersHorizontal size={16} color="#4338CA" />
+              <SlidersHorizontal size={16} color="#002776" />
               <Text className="text-sm font-bold text-slate-900">Library Fine Policy</Text>
             </View>
             <View className="flex-row gap-2">
@@ -709,7 +709,7 @@ export default function SchoolSettingsScreen() {
 
           <Card className="mb-3 p-3.5">
             <View className="mb-2 flex-row items-center gap-2">
-              <Hash size={16} color="#4338CA" />
+              <Hash size={16} color="#002776" />
               <Text className="text-sm font-bold text-slate-900">Document Numbering Formats</Text>
             </View>
             <Text className="mb-3 text-xs text-slate-500">

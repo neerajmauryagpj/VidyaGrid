@@ -50,7 +50,7 @@ export default function TeacherDashboardScreen() {
                   >
                     <View className="flex-1 flex-row items-center pr-2">
                       <View className="h-9 w-9 items-center justify-center rounded-xl bg-indigo-100">
-                        <GraduationCap size={17} color="#4338CA" />
+                        <GraduationCap size={17} color="#002776" />
                       </View>
                       <View className="ml-2.5 flex-1">
                         <Text className="text-sm font-bold text-slate-900" numberOfLines={1}>
@@ -61,7 +61,7 @@ export default function TeacherDashboardScreen() {
                         </Text>
                       </View>
                     </View>
-                    <ChevronRight size={17} color="#4338CA" />
+                    <ChevronRight size={17} color="#002776" />
                   </TouchableOpacity>
                 ))}
               </View>

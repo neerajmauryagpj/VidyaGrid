@@ -202,7 +202,7 @@ export default function NoticesScreen() {
                   <Button
                     label="Push"
                     variant="secondary"
-                    icon={<Send size={12} color="#4338CA" />}
+                    icon={<Send size={12} color="#002776" />}
                     onPress={() => setPushTarget(n)}
                     className="min-h-[32px] px-2.5 py-0.5"
                   />

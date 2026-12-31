@@ -39,7 +39,7 @@ export default function AccountantDashboardScreen() {
           </Card>
           <View className="flex-row flex-wrap justify-between">
             <ModuleTile label="Fees & Invoices" subtitle="Collect & allocate" icon={<Receipt size={18} color="#059669" />} color="#059669" onPress={() => nav('/(shared)/fees')} />
-            <ModuleTile label="Payroll" subtitle="Staff salaries" icon={<Wallet size={18} color="#4338CA" />} onPress={() => nav('/(shared)/staff')} />
+            <ModuleTile label="Payroll" subtitle="Staff salaries" icon={<Wallet size={18} color="#002776" />} onPress={() => nav('/(shared)/staff')} />
             <ModuleTile label="Reports" subtitle="Export finance CSV" icon={<BarChart3 size={18} color="#334155" />} color="#334155" onPress={() => nav('/(shared)/reports')} />
           </View>
         </>

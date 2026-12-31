@@ -230,7 +230,7 @@ export function DepartmentsDesignationsTab({
           }`}
           style={subTab === 'departments' ? { elevation: 1 } : undefined}
         >
-          <Building2 size={13} color={subTab === 'departments' ? '#4338CA' : '#475569'} />
+          <Building2 size={13} color={subTab === 'departments' ? '#002776' : '#475569'} />
           <Text className={`text-xs font-bold ${subTab === 'departments' ? 'text-indigo-700' : 'text-slate-600'}`}>
             Departments
           </Text>
@@ -242,7 +242,7 @@ export function DepartmentsDesignationsTab({
           }`}
           style={subTab === 'designations' ? { elevation: 1 } : undefined}
         >
-          <Briefcase size={13} color={subTab === 'designations' ? '#4338CA' : '#475569'} />
+          <Briefcase size={13} color={subTab === 'designations' ? '#002776' : '#475569'} />
           <Text className={`text-xs font-bold ${subTab === 'designations' ? 'text-indigo-700' : 'text-slate-600'}`}>
             Designations
           </Text>

@@ -66,7 +66,7 @@ type ActiveModal =
 
 function getRoleInfo(user: ManagedUserRow) {
   const role = user.user_roles?.[0]?.roles ?? null;
-  const accent = role ? ROLE_ACCENT_COLORS[role.name as AppRole] ?? '#4338CA' : '#64748B';
+  const accent = role ? ROLE_ACCENT_COLORS[role.name as AppRole] ?? '#002776' : '#64748B';
   return { role, accent };
 }
 
@@ -461,7 +461,7 @@ export default function UsersManagementScreen() {
               <View className="flex-1 rounded-xl border border-slate-100 bg-slate-50 p-3">
                 <View className="flex-row items-center justify-between">
                   <Text className="text-[11px] font-medium text-slate-500">Total Users</Text>
-                  <Users size={14} color="#4338CA" />
+                  <Users size={14} color="#002776" />
                 </View>
                 <Text className="mt-1 text-xl font-extrabold text-slate-900">{allUsers.length}</Text>
               </View>
@@ -475,7 +475,7 @@ export default function UsersManagementScreen() {
               <View className="flex-1 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
                 <View className="flex-row items-center justify-between">
                   <Text className="text-[11px] font-medium text-indigo-700">Roles</Text>
-                  <ShieldCheck size={14} color="#4338CA" />
+                  <ShieldCheck size={14} color="#002776" />
                 </View>
                 <Text className="mt-1 text-xl font-extrabold text-indigo-900">{allRoles.length}</Text>
               </View>
@@ -637,7 +637,7 @@ export default function UsersManagementScreen() {
                                 accessibilityLabel={`Edit ${u.full_name}`}
                                 className="flex-row items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5"
                               >
-                                <Pencil size={14} color="#4338CA" />
+                                <Pencil size={14} color="#002776" />
                                 <Text className="ml-1 text-[11px] font-semibold text-indigo-700">Edit</Text>
                               </TouchableOpacity>
 
@@ -686,7 +686,7 @@ export default function UsersManagementScreen() {
               <ErrorState message={getErrorMessage(rolesQ.error)} onRetry={() => void rolesQ.refetch()} />
             ) : (
               allRoles.map((r) => {
-                const accent = ROLE_ACCENT_COLORS[r.name as AppRole] ?? '#4338CA';
+                const accent = ROLE_ACCENT_COLORS[r.name as AppRole] ?? '#002776';
                 const memberCount = allUsers.filter(
                   (u) => u.user_roles?.[0]?.roles?.name === r.name
                 ).length;
@@ -768,7 +768,7 @@ export default function UsersManagementScreen() {
           <View className="mb-3 flex-row flex-wrap gap-2">
             {assignableRoles.map((r) => {
               const picked = createRole === r.name;
-              const accent = ROLE_ACCENT_COLORS[r.name as AppRole] ?? '#4338CA';
+              const accent = ROLE_ACCENT_COLORS[r.name as AppRole] ?? '#002776';
               return (
                 <TouchableOpacity
                   key={r.id}
@@ -912,7 +912,7 @@ export default function UsersManagementScreen() {
               <View className="mb-3 flex-row flex-wrap gap-2">
                 {assignableRoles.map((r) => {
                   const picked = editRole === r.name;
-                  const accent = ROLE_ACCENT_COLORS[r.name as AppRole] ?? '#4338CA';
+                  const accent = ROLE_ACCENT_COLORS[r.name as AppRole] ?? '#002776';
                   return (
                     <TouchableOpacity
                       key={r.id}

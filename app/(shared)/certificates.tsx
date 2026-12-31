@@ -334,7 +334,7 @@ export default function CertificatesScreen() {
                           onPress={() => setPreviewCert(c)}
                           className="flex-row items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1"
                         >
-                          <Eye size={13} color="#4338CA" />
+                          <Eye size={13} color="#002776" />
                           <Text className="ml-1 text-[11px] font-bold text-indigo-700">Preview</Text>
                         </TouchableOpacity>
                       </View>
@@ -378,7 +378,7 @@ export default function CertificatesScreen() {
                   <Card className="mb-3">
                     <View className="flex-row items-start justify-between">
                       <View className="flex-1 flex-row items-center pr-2">
-                        <FileCheck2 size={18} color="#4338CA" />
+                        <FileCheck2 size={18} color="#002776" />
                         <View className="ml-2.5 flex-1">
                           <Text className="text-sm font-bold text-slate-900">{t.name}</Text>
                           <Text className="mt-0.5 text-[11px] text-slate-500" numberOfLines={2}>
@@ -393,7 +393,7 @@ export default function CertificatesScreen() {
                         onPress={() => setPreviewTpl(t)}
                         className="flex-row items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5"
                       >
-                        <Eye size={13} color="#4338CA" />
+                        <Eye size={13} color="#002776" />
                         <Text className="ml-1 text-[11px] font-bold text-indigo-700">Preview</Text>
                       </TouchableOpacity>
                       {canManage ? (
@@ -440,7 +440,7 @@ export default function CertificatesScreen() {
           onChange={(id) => setIssueForm((f) => ({ ...f, template_id: id }))}
           options={tplOptions}
           placeholder="Select template"
-          icon={<FileCheck2 size={15} color="#4338CA" />}
+          icon={<FileCheck2 size={15} color="#002776" />}
         />
         <PersonSelectField
           label="Student *"

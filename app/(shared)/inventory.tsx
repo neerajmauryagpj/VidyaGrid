@@ -231,7 +231,7 @@ export default function InventoryScreen() {
                   <Card key={item.id} className="mb-3">
                     <View className="flex-row items-center justify-between">
                       <View className="flex-1 flex-row items-center pr-2">
-                        <Package size={18} color={low ? '#DC2626' : '#4338CA'} />
+                        <Package size={18} color={low ? '#DC2626' : '#002776'} />
                         <View className="ml-2.5 flex-1">
                           <Text className="text-sm font-bold text-slate-900">{item.name}</Text>
                           <Text className="text-[11px] text-slate-500">
@@ -299,7 +299,7 @@ export default function InventoryScreen() {
 
       <BottomDrawer visible={itemOpen} title={editingId ? 'Edit Item' : 'Add Inventory Item'} error={itemErr} onClose={() => setItemOpen(false)} footer={<Button label={editingId ? 'Update Item' : 'Save Item'} loading={saveItemMut.isPending} onPress={() => saveItemMut.mutate()} />}>
         <FormField label="Item Name *" value={itemForm.name} onChangeText={(v) => setItemForm((f) => ({ ...f, name: v }))} />
-        <SelectDropdown label="Category" value={itemForm.category_id} onChange={(id) => setItemForm((f) => ({ ...f, category_id: id }))} options={categoryOptions} allowClear clearLabel="Or create new below" icon={<Package size={15} color="#4338CA" />} />
+        <SelectDropdown label="Category" value={itemForm.category_id} onChange={(id) => setItemForm((f) => ({ ...f, category_id: id }))} options={categoryOptions} allowClear clearLabel="Or create new below" icon={<Package size={15} color="#002776" />} />
         {!itemForm.category_id ? (
           <FormField label="New Category Name" value={itemForm.new_category} onChangeText={(v) => setItemForm((f) => ({ ...f, new_category: v }))} placeholder="e.g. Lab Equipment" />
         ) : null}

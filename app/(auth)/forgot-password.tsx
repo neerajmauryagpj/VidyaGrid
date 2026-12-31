@@ -138,7 +138,7 @@ export default function ForgotPasswordScreen() {
   const meta = STEP_META[step];
 
   return (
-    <Screen headerGradient>
+    <Screen headerGradient gradientColor="#002776" className="bg-[#F4F9FF]">
       <TouchableOpacity
         onPress={handleBack}
         activeOpacity={0.8}
@@ -187,7 +187,7 @@ export default function ForgotPasswordScreen() {
         {step === 'email' ? (
           <>
             <View className="mb-4 flex-row items-center gap-2.5 rounded-xl bg-indigo-50 px-3 py-2.5">
-              <MailCheck size={18} color="#4338CA" />
+              <MailCheck size={18} color="#002776" />
               <Text className="flex-1 text-xs text-indigo-800">
                 We will send a 6-digit OTP code to verify your identity before resetting your password.
               </Text>
@@ -221,7 +221,7 @@ export default function ForgotPasswordScreen() {
         {step === 'otp' ? (
           <>
             <View className="mb-4 flex-row items-center gap-2.5 rounded-xl bg-indigo-50 px-3 py-2.5">
-              <ShieldCheck size={18} color="#4338CA" />
+              <ShieldCheck size={18} color="#002776" />
               <Text className="flex-1 text-xs text-indigo-800">
                 Check your spam/junk folder if you do not see the email within a minute.
               </Text>

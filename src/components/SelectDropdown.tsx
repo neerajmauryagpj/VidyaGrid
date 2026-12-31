@@ -107,7 +107,7 @@ export function SelectDropdown({
       >
         <View className="flex-1 flex-row items-center pr-2">
           <View className="mr-2">
-            {icon ?? <BookOpen size={15} color={selected ? '#4338CA' : '#94A3B8'} />}
+            {icon ?? <BookOpen size={15} color={selected ? '#002776' : '#94A3B8'} />}
           </View>
           {selected ? (
             <View className="flex-1 flex-row items-center gap-1.5">

@@ -33,7 +33,7 @@ export default function StudentDashboardScreen() {
           <View className="flex-row flex-wrap justify-between">
             <ModuleTile label="Timetable" subtitle="Daily classes" icon={<CalendarClock size={18} color="#0D9488" />} color="#0D9488" onPress={() => nav('/(shared)/timetable')} />
             <ModuleTile label="Homework" subtitle="Submit & review" icon={<BookOpen size={18} color="#7C3AED" />} color="#7C3AED" onPress={() => nav('/(shared)/homework')} />
-            <ModuleTile label="Results" subtitle="Report cards" icon={<FileSpreadsheet size={18} color="#4338CA" />} onPress={() => nav('/(shared)/exams')} />
+            <ModuleTile label="Results" subtitle="Report cards" icon={<FileSpreadsheet size={18} color="#002776" />} onPress={() => nav('/(shared)/exams')} />
             <ModuleTile label="Notices" subtitle="Announcements" icon={<Megaphone size={18} color="#0284C7" />} color="#0284C7" onPress={() => nav('/(shared)/notices')} />
           </View>
         </>

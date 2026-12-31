@@ -40,7 +40,7 @@ const STATUS_OPTIONS: Array<{
   { key: 'absent', short: 'A', label: 'Absent', activeBg: '#FEE2E2', activeBorder: '#DC2626', activeText: '#B91C1C' },
   { key: 'late', short: 'L', label: 'Late', activeBg: '#FEF3C7', activeBorder: '#D97706', activeText: '#B45309' },
   { key: 'half_day', short: 'HD', label: 'Half Day', activeBg: '#E0F2FE', activeBorder: '#0284C7', activeText: '#0369A1' },
-  { key: 'leave', short: 'LV', label: 'Leave', activeBg: '#EEF2FF', activeBorder: '#4338CA', activeText: '#3730A3' },
+  { key: 'leave', short: 'LV', label: 'Leave', activeBg: '#EFF4FF', activeBorder: '#002776', activeText: '#001F5E' },
 ];
 
 type DraftEntry = {
@@ -600,7 +600,7 @@ export function StaffAttendanceTab({
         >
           <SlidersHorizontal
             size={16}
-            color={activeFilterCount > 0 ? '#4338CA' : '#475569'}
+            color={activeFilterCount > 0 ? '#002776' : '#475569'}
           />
           {activeFilterCount > 0 ? (
             <View className="absolute -right-1 -top-1 h-4 min-w-[16px] items-center justify-center rounded-full bg-indigo-700 px-1">
@@ -621,7 +621,7 @@ export function StaffAttendanceTab({
               <Text className="text-[11px] font-semibold text-indigo-700">
                 {statusFilterLabelFor(appliedStatus)}
               </Text>
-              <X size={11} color="#4338CA" style={{ marginLeft: 4 }} />
+              <X size={11} color="#002776" style={{ marginLeft: 4 }} />
             </TouchableOpacity>
           ) : null}
           {appliedDept !== 'all' ? (
@@ -933,7 +933,7 @@ export function StaffAttendanceTab({
                         <Text className="text-[11px] font-bold text-indigo-700">LV: {m.leave}</Text>
                       </View>
                       <View className="mt-2 flex-row items-center justify-end">
-                        <CalendarDays size={12} color="#4338CA" />
+                        <CalendarDays size={12} color="#002776" />
                         <Text className="ml-1 text-[10px] font-semibold text-indigo-700">
                           Tap to view monthly calendar
                         </Text>
@@ -1156,7 +1156,7 @@ export function StaffAttendanceTab({
 
                     const bg = opt ? opt.activeBg : cell.isSunday ? '#F8FAFC' : '#FFFFFF';
                     const border = isSelected
-                      ? '#4338CA'
+                      ? '#002776'
                       : opt
                       ? opt.activeBorder
                       : isToday

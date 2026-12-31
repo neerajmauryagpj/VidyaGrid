@@ -461,7 +461,7 @@ export default function AdmissionsScreen() {
           step={1}
           title="Student Info"
           subtitle="Applicant personal details"
-          icon={<UserRound size={15} color="#4338CA" />}
+          icon={<UserRound size={15} color="#002776" />}
         >
           <FormField label="First Name *" value={appFirst} onChangeText={setAppFirst} />
           <FormField label="Last Name *" value={appLast} onChangeText={setAppLast} />

@@ -64,7 +64,7 @@ export default function VerifyOtpScreen() {
   };
 
   return (
-    <Screen headerGradient>
+    <Screen headerGradient gradientColor="#002776" className="bg-[#F4F9FF]">
       <TouchableOpacity
         onPress={() => router.back()}
         activeOpacity={0.8}

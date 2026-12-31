@@ -72,7 +72,7 @@ export function PersonAvatar({
         height: size,
         borderRadius: size / 2,
         borderWidth: selected ? 2 : 1,
-        borderColor: selected ? '#4338CA' : '#E2E8F0',
+        borderColor: selected ? '#002776' : '#E2E8F0',
       }}
     >
       {avatarUrl ? <Avatar.Image source={{ uri: avatarUrl }} /> : null}

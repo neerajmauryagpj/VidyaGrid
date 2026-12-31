@@ -239,7 +239,7 @@ export function RowActions({
               : { height: 30, minHeight: 30, paddingVertical: 0 }
           }
         >
-          <Pencil size={compact ? 12 : 12} color="#4338CA" />
+          <Pencil size={compact ? 12 : 12} color="#002776" />
           {!compact ? (
             <HeroButton.Label className="ml-1 text-[11px] font-bold text-indigo-700">
               {editLabel}
@@ -315,7 +315,7 @@ export function LoadMoreBar({
           className="min-h-[42px] min-w-[180px] rounded-xl border border-indigo-200 bg-indigo-50 px-5"
         >
           {loading ? (
-            <Spinner size="sm" color="#4338CA" />
+            <Spinner size="sm" color="#002776" />
           ) : (
             <HeroButton.Label className="text-xs font-bold text-indigo-700">
               Load More

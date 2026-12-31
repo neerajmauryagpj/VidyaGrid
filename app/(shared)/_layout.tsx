@@ -15,11 +15,11 @@ export default function SharedModulesLayout() {
   }, [isLoading, session]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+    <View style={{ flex: 1, backgroundColor: '#F4F9FF' }}>
       <Stack
         screenOptions={{
           headerShown: true,
-          contentStyle: { backgroundColor: '#F8FAFC' },
+          contentStyle: { backgroundColor: '#F4F9FF' },
           header: ({ route, options }) => {
             const meta = SHARED_HEADER_META[route.name];
             return (

@@ -32,7 +32,6 @@
       [
         "expo-notifications",
         {
-          "color": "#1E40AF"
         }
       ],
       "expo-status-bar",
@@ -42,6 +41,7 @@
           "image": "./assets/images/app_icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF"
         }
       ],
       "@react-native-community/datetimepicker"

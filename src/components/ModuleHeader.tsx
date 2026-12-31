@@ -205,7 +205,7 @@ export function ModuleHeader({
   return (
     <View
       style={{
-        backgroundColor: '#4338CA',
+        backgroundColor: '#002776',
         paddingTop: topPad,
         paddingBottom: 18,
         paddingLeft: Math.max(insets.left, 16),

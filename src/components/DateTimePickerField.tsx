@@ -89,7 +89,7 @@ export function DatePickerField({
         <Text className={`text-xs ${value ? 'text-slate-900' : 'text-slate-400'}`}>
           {value ? formatDate(value) : placeholder}
         </Text>
-        <Calendar size={15} color="#4338CA" />
+        <Calendar size={15} color="#002776" />
       </TouchableOpacity>
       {error ? <Text className="mt-1 text-[11px] text-red-600">{error}</Text> : null}
 

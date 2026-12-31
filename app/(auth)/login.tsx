@@ -77,45 +77,47 @@ export default function LoginScreen() {
   };
 
   return (
-    <Screen headerGradient>
+    <Screen headerGradient gradientColor="#002776" className="bg-[#F4F9FF]">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1, justifyContent: 'center', paddingTop: 28, paddingBottom: 16 }}
       >
-        {/* Brand Header on Purple Gradient */}
+        {/* Brand Header on Logo Navy Gradient */}
         <View className="mb-7 items-center">
           <View
             style={{
-              width: 82,
-              height: 82,
+              width: 86,
+              height: 86,
               borderRadius: 24,
               backgroundColor: '#FFFFFF',
-              padding: 6,
+              padding: 4,
+              borderWidth: 2,
+              borderColor: 'rgba(251, 166, 11, 0.45)',
               alignItems: 'center',
               justifyContent: 'center',
               marginBottom: 14,
-              shadowColor: '#0F172A',
-              shadowOpacity: 0.16,
-              shadowRadius: 14,
+              shadowColor: '#00174F',
+              shadowOpacity: 0.22,
+              shadowRadius: 16,
               shadowOffset: { width: 0, height: 6 },
-              elevation: 6,
+              elevation: 8,
             }}
           >
             <Image
               source={APP_LOGO}
               resizeMode="contain"
-              style={{ width: '100%', height: '100%', borderRadius: 18 }}
+              style={{ width: '100%', height: '100%', borderRadius: 20 }}
               accessibilityLabel="VidyaGrid school logo"
             />
           </View>
           <Text className="text-3xl font-extrabold tracking-tight text-white">
-            VidyaGrid
+            Vidya<Text style={{ color: '#FBA60B' }}>Grid</Text>
           </Text>
           <Text
-            style={{ color: 'rgba(255, 255, 255, 0.9)' }}
-            className="mt-1 text-xs font-medium tracking-wide"
+            style={{ color: 'rgba(255, 255, 255, 0.92)' }}
+            className="mt-1 text-xs font-medium tracking-wider"
           >
-            Learn · Track · Grow
+            Smart School Management Portal
           </Text>
         </View>
 
@@ -196,14 +198,16 @@ export default function LoginScreen() {
             onPress={() => router.push('/(auth)/forgot-password' as never)}
             className="mb-4 self-end"
           >
-            <Text className="text-xs font-semibold text-indigo-700">Forgot password?</Text>
+            <Text style={{ color: '#002776' }} className="text-xs font-semibold">
+              Forgot password?
+            </Text>
           </TouchableOpacity>
 
           <Button
             label="Sign In"
             onPress={handleSubmit(onSubmit)}
             loading={submitting}
-            className="mb-3"
+            className="mb-3 bg-[#002776]"
           />
 
           <Button
@@ -216,8 +220,8 @@ export default function LoginScreen() {
         </Card>
 
         <View className="mt-6 flex-row items-center justify-center">
-          <ShieldCheck size={14} color="#64748B" />
-          <Text className="ml-1.5 text-[11px] text-slate-500">
+          <ShieldCheck size={14} color="#002776" />
+          <Text className="ml-1.5 text-[11px] font-medium text-slate-600">
             Secure School Portal
           </Text>
         </View>

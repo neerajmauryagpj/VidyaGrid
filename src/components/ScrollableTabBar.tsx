@@ -64,7 +64,7 @@ export function ScrollableTabBar<K extends string>({
           className="mr-1 h-7 w-6 items-center justify-center rounded-lg bg-white"
           style={{ elevation: 1 }}
         >
-          <ChevronLeft size={14} color="#4338CA" strokeWidth={2.5} />
+          <ChevronLeft size={14} color="#002776" strokeWidth={2.5} />
         </TouchableOpacity>
       ) : null}
 
@@ -111,7 +111,7 @@ export function ScrollableTabBar<K extends string>({
           className="ml-1 h-7 w-6 items-center justify-center rounded-lg bg-white"
           style={{ elevation: 1 }}
         >
-          <ChevronRight size={14} color="#4338CA" strokeWidth={2.5} />
+          <ChevronRight size={14} color="#002776" strokeWidth={2.5} />
         </TouchableOpacity>
       ) : null}
     </View>

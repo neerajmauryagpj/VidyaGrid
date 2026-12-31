@@ -295,7 +295,7 @@ export default function LibraryScreen() {
                 <Card key={b.id} className="mb-3">
                   <View className="flex-row items-center justify-between">
                     <View className="flex-1 flex-row items-center pr-2">
-                      <BookOpen size={18} color="#4338CA" />
+                      <BookOpen size={18} color="#002776" />
                       <View className="ml-2.5 flex-1">
                         <Text className="text-sm font-bold text-slate-900">{b.title}</Text>
                         <Text className="text-[11px] text-slate-500">
@@ -446,7 +446,7 @@ export default function LibraryScreen() {
           onChange={(id) => setIssueForm((f) => ({ ...f, book_copy_id: id }))}
           options={copyOptions}
           placeholder="Select available copy"
-          icon={<BookMarked size={15} color="#4338CA" />}
+          icon={<BookMarked size={15} color="#002776" />}
         />
         <PersonSelectField
           label="Borrower *"

@@ -558,8 +558,8 @@ export default function StudentsScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => void handleRefresh()}
-            colors={['#4338CA']}
-            tintColor="#4338CA"
+            colors={['#002776']}
+            tintColor="#002776"
           />
         }
       >
@@ -617,7 +617,7 @@ export default function StudentsScreen() {
           >
             <SlidersHorizontal
               size={18}
-              color={activeFilterCount > 0 ? '#4338CA' : '#334155'}
+              color={activeFilterCount > 0 ? '#002776' : '#334155'}
             />
             {activeFilterCount > 0 ? (
               <View className="absolute -right-1.5 -top-1.5 h-5 min-w-[20px] items-center justify-center rounded-full bg-indigo-700 px-1">
@@ -654,7 +654,7 @@ export default function StudentsScreen() {
                 <Text className="text-[11px] font-semibold text-indigo-700">
                   {titleCaseStatus(st)}
                 </Text>
-                <X size={12} color="#4338CA" style={{ marginLeft: 4 }} />
+                <X size={12} color="#002776" style={{ marginLeft: 4 }} />
               </TouchableOpacity>
             ))}
 
@@ -667,7 +667,7 @@ export default function StudentsScreen() {
                 <Text className="text-[11px] font-semibold text-indigo-700">
                   {classMap.get(cid) ?? 'Class'}
                 </Text>
-                <X size={12} color="#4338CA" style={{ marginLeft: 4 }} />
+                <X size={12} color="#002776" style={{ marginLeft: 4 }} />
               </TouchableOpacity>
             ))}
 
@@ -680,7 +680,7 @@ export default function StudentsScreen() {
                 <Text className="text-[11px] font-semibold text-indigo-700">
                   {sid === 'none' ? 'No Section' : sectionMap.get(sid) ?? 'Section'}
                 </Text>
-                <X size={12} color="#4338CA" style={{ marginLeft: 4 }} />
+                <X size={12} color="#002776" style={{ marginLeft: 4 }} />
               </TouchableOpacity>
             ))}
 
@@ -771,7 +771,7 @@ export default function StudentsScreen() {
                       {/* Class, Section & Roll # */}
                       <View className="mt-1.5 flex-row flex-wrap items-center gap-1.5">
                         <View className="flex-row items-center rounded-md bg-slate-100 px-2 py-0.5">
-                          <GraduationCap size={11} color="#4338CA" />
+                          <GraduationCap size={11} color="#002776" />
                           <Text className="ml-1 text-[11px] font-semibold text-slate-700">
                             {activeEnr
                               ? `${activeEnr.classes?.name ?? 'Class'}${
@@ -881,7 +881,7 @@ export default function StudentsScreen() {
                     : 'border-slate-200 bg-white'
                 }`}
               >
-                {selected ? <Check size={13} color="#4338CA" style={{ marginRight: 5 }} /> : null}
+                {selected ? <Check size={13} color="#002776" style={{ marginRight: 5 }} /> : null}
                 <Text className={`text-xs font-semibold ${selected ? 'text-indigo-700' : 'text-slate-700'}`}>
                   {titleCaseStatus(st)}
                 </Text>
@@ -921,7 +921,7 @@ export default function StudentsScreen() {
                     : 'border-slate-200 bg-white'
                 }`}
               >
-                {selected ? <Check size={13} color="#4338CA" style={{ marginRight: 5 }} /> : null}
+                {selected ? <Check size={13} color="#002776" style={{ marginRight: 5 }} /> : null}
                 <Text className={`text-xs font-semibold ${selected ? 'text-indigo-700' : 'text-slate-700'}`}>
                   {cls.name}
                 </Text>
@@ -957,7 +957,7 @@ export default function StudentsScreen() {
                 : 'border-slate-200 bg-white'
             }`}
           >
-            {draftSectionIds.includes('none') ? <Check size={13} color="#4338CA" style={{ marginRight: 5 }} /> : null}
+            {draftSectionIds.includes('none') ? <Check size={13} color="#002776" style={{ marginRight: 5 }} /> : null}
             <Text
               className={`text-xs font-semibold ${
                 draftSectionIds.includes('none') ? 'text-indigo-700' : 'text-slate-700'
@@ -985,7 +985,7 @@ export default function StudentsScreen() {
                     : 'border-slate-200 bg-white'
                 }`}
               >
-                {selected ? <Check size={13} color="#4338CA" style={{ marginRight: 5 }} /> : null}
+                {selected ? <Check size={13} color="#002776" style={{ marginRight: 5 }} /> : null}
                 <Text className={`text-xs font-semibold ${selected ? 'text-indigo-700' : 'text-slate-700'}`}>
                   {label}
                 </Text>
@@ -1031,7 +1031,7 @@ export default function StudentsScreen() {
                     }}
                     className="mb-2 min-h-[48px] flex-row items-center rounded-xl bg-slate-50 px-4"
                   >
-                    <Pencil size={17} color="#4338CA" />
+                    <Pencil size={17} color="#002776" />
                     <Text className="ml-3 text-sm font-semibold text-slate-900">Edit Student</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -1076,7 +1076,7 @@ export default function StudentsScreen() {
           step={1}
           title="Student Info"
           subtitle="Identity, contact & login account"
-          icon={<UserRound size={15} color="#4338CA" />}
+          icon={<UserRound size={15} color="#002776" />}
         >
           <PersonSelectField
             label="Linked Student Login Account (Optional)"
@@ -1304,7 +1304,7 @@ export default function StudentsScreen() {
           step={1}
           title="Student Info"
           subtitle="Identity, contact & login account"
-          icon={<UserRound size={15} color="#4338CA" />}
+          icon={<UserRound size={15} color="#002776" />}
         >
           <PersonSelectField
             label="Linked Student Login Account (Optional)"

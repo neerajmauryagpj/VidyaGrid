@@ -143,7 +143,7 @@ export default function ProfileScreen() {
     appToast.info(next === 'hi' ? 'Language switched to Hindi (HI).' : 'Language switched to English (EN).');
   };
 
-  const roleAccent = activeRole ? ROLE_ACCENT_COLORS[activeRole] : '#4338CA';
+  const roleAccent = activeRole ? ROLE_ACCENT_COLORS[activeRole] : '#002776';
   const school = schoolQ.data;
   const schoolLocation = school ? [school.city, school.state].filter(Boolean).join(', ') : '';
 
@@ -199,7 +199,7 @@ export default function ProfileScreen() {
 
         {[
           {
-            icon: <Mail size={15} color="#4338CA" />,
+            icon: <Mail size={15} color="#002776" />,
             label: 'Email Address',
             value: profile?.email ?? '—',
           },
@@ -266,7 +266,7 @@ export default function ProfileScreen() {
         >
           <View className="flex-row items-center">
             <View className="h-8 w-8 items-center justify-center rounded-lg bg-indigo-50">
-              <KeyRound size={15} color="#4338CA" />
+              <KeyRound size={15} color="#002776" />
             </View>
             <View className="ml-3">
               <Text className="text-xs font-bold text-slate-900">Change Password</Text>

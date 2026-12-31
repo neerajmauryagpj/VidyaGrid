@@ -46,8 +46,8 @@ export const ROLE_HOME_ROUTES: Record<AppRole, string> = {
 };
 
 export const ROLE_ACCENT_COLORS: Record<AppRole, string> = {
-  super_admin: '#3730A3',
-  school_admin: '#4338CA',
+  super_admin: '#001F5E',
+  school_admin: '#002776',
   principal: '#0F766E',
   accountant: '#047857',
   teacher: '#1D4ED8',
@@ -117,12 +117,12 @@ export const APP_CONFIG = {
 };
 
 export const THEME_COLORS = {
-  primary: '#4338CA',
-  primaryDark: '#3730A3',
-  primaryLight: '#EEF2FF',
-  secondary: '#0D9488',
-  secondaryLight: '#CCFBF1',
-  background: '#F8FAFC',
+  primary: '#002776',
+  primaryDark: '#001B54',
+  primaryLight: '#EFF4FF',
+  secondary: '#FBA60B',
+  secondaryLight: '#FFF7E6',
+  background: '#F4F9FF',
   card: '#FFFFFF',
   border: '#E2E8F0',
   text: '#0F172A',

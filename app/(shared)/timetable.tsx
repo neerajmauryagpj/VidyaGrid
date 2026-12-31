@@ -639,7 +639,7 @@ export default function TimetableScreen() {
                   options={classOptions}
                   placeholder="Select class"
                   searchPlaceholder="Search class..."
-                  icon={<GraduationCap size={15} color="#4338CA" />}
+                  icon={<GraduationCap size={15} color="#002776" />}
                 />
               </View>
 
@@ -657,7 +657,7 @@ export default function TimetableScreen() {
                   searchPlaceholder="Search section..."
                   allowClear
                   clearLabel="No Section (Class-level)"
-                  icon={<Layers size={15} color={activeSection ? '#4338CA' : '#94A3B8'} />}
+                  icon={<Layers size={15} color={activeSection ? '#002776' : '#94A3B8'} />}
                 />
               </View>
             </View>

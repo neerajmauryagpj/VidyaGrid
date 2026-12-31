@@ -225,7 +225,7 @@ export function FloatingBottomTabs() {
                   justifyContent: 'center',
                   paddingHorizontal: 6,
                   paddingVertical: 6,
-                  backgroundColor: active ? '#4338CA' : 'transparent',
+                  backgroundColor: active ? '#002776' : 'transparent',
                 }}
               >
                 <TabIcon
