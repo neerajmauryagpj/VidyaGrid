@@ -129,7 +129,7 @@ export default function AdminDashboardScreen() {
             <MiniBarChart data={data.class_strength} color="#0D9488" />
           </Card>
 
-          <SectionHeader title="ERP Modules" subtitle="Role-authorized school operations" />
+          <SectionHeader title="School Modules" subtitle="Role-authorized school operations" />
           <View className="flex-row flex-wrap justify-between">
             <ModuleTile label="School Setup" subtitle="Sessions & classes" icon={<School size={18} color="#4338CA" />} onPress={() => nav('/(shared)/academics')} />
             <ModuleTile label="Admissions" subtitle="Enquiries & forms" icon={<UserPlus size={18} color="#B45309" />} color="#B45309" onPress={() => nav('/(shared)/admissions')} />

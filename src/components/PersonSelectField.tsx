@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -193,17 +194,16 @@ export function PersonSelectField({
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1 }}
+          style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}
         >
           <Pressable
             onPress={() => setOpen(false)}
-            className="flex-1 items-center justify-end bg-slate-900/50"
+            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(15, 23, 42, 0.5)' }]}
+          />
+          <View
+            className="w-full max-w-xl rounded-t-3xl bg-white"
+            style={{ maxHeight: '82%', width: '100%', overflow: 'hidden' }}
           >
-            <Pressable
-              onPress={() => {}}
-              className="w-full max-w-xl rounded-t-3xl bg-white"
-              style={{ maxHeight: '82%' }}
-            >
               <View className="items-center pb-1 pt-2.5">
                 <View className="h-1.5 w-11 rounded-full bg-slate-300" />
               </View>
@@ -244,8 +244,12 @@ export function PersonSelectField({
               </View>
 
               <ScrollView
-                showsVerticalScrollIndicator={false}
+                style={{ flexShrink: 1 }}
+                nestedScrollEnabled
+                bounces={Platform.OS === 'ios'}
+                showsVerticalScrollIndicator
                 keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
                 contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 12 }}
               >
                 {allowClear ? (
@@ -343,8 +347,7 @@ export function PersonSelectField({
                 )}
               </ScrollView>
               <SafeAreaView edges={['bottom']} />
-            </Pressable>
-          </Pressable>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
     </View>

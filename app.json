@@ -7,17 +7,23 @@
     "scheme": "vidyagrid",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
+    "icon": "./assets/images/app_icon.png",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.vidyagrid.schoolerp"
     },
     "android": {
       "package": "com.vidyagrid.schoolerp",
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/app_icon.png",
+        "backgroundColor": "#002776"
+      }
     },
     "web": {
       "bundler": "metro",
-      "output": "static"
+      "output": "static",
+      "favicon": "./assets/images/app_icon.png"
     },
     "plugins": [
       "expo-router",
@@ -30,6 +36,14 @@
         }
       ],
       "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/app_icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+        }
+      ],
       "@react-native-community/datetimepicker"
     ],
     "experiments": {
@@ -37,7 +51,13 @@
     },
     "extra": {
       "router": {
-        "origin": false
+        "origin": false,
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "1d3539bf-27ca-4c87-b0d5-283d8af6742c"
       }
     }
   }

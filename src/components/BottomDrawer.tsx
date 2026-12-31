@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -116,77 +117,86 @@ export function BottomDrawer({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
+        style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}
       >
+        {/* Backdrop sibling (never wraps ScrollView, so pan gestures never freeze) */}
         <Pressable
           onPress={onClose}
-          className="flex-1 items-center justify-end bg-slate-900/50"
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(15, 23, 42, 0.5)' }]}
+        />
+
+        {/* Sheet container as plain View (zero responder hijacking) */}
+        <View
+          className="w-full max-w-xl rounded-t-3xl bg-white"
+          style={{
+            maxHeight: maxHeightPct,
+            width: '100%',
+            overflow: 'hidden',
+          }}
         >
-          <Pressable
-            onPress={() => {}}
-            className="w-full max-w-xl rounded-t-3xl bg-white"
-            style={{ maxHeight: maxHeightPct }}
-          >
-            {/* Drag Handle */}
-            <View className="items-center pb-1 pt-2.5">
-              <View className="h-1.5 w-11 rounded-full bg-slate-300" />
-            </View>
+          {/* Drag Handle */}
+          <View className="items-center pb-1 pt-2.5">
+            <View className="h-1.5 w-11 rounded-full bg-slate-300" />
+          </View>
 
-            {/* Drawer Header */}
-            <View className="flex-row items-center justify-between px-5 pb-3 pt-1">
-              <View className="flex-1 pr-3">
-                <Text className="text-lg font-extrabold text-slate-900" numberOfLines={1}>
-                  {title}
+          {/* Drawer Header */}
+          <View className="flex-row items-center justify-between px-5 pb-3 pt-1">
+            <View className="flex-1 pr-3">
+              <Text className="text-lg font-extrabold text-slate-900" numberOfLines={1}>
+                {title}
+              </Text>
+              {subtitle ? (
+                <Text className="mt-0.5 text-xs text-slate-500" numberOfLines={2}>
+                  {subtitle}
                 </Text>
-                {subtitle ? (
-                  <Text className="mt-0.5 text-xs text-slate-500" numberOfLines={2}>
-                    {subtitle}
-                  </Text>
-                ) : null}
-              </View>
-              <CloseButton feedbackVariant="scale" onPress={onClose} accessibilityLabel="Close drawer" />
+              ) : null}
             </View>
+            <CloseButton feedbackVariant="scale" onPress={onClose} accessibilityLabel="Close drawer" />
+          </View>
 
-            <Separator />
+          <Separator />
 
-            {/* Optional Error Banner (HeroUI Alert) */}
-            {error ? (
-              <View className="mx-5 mt-3">
-                <HeroAlert status="danger" className="rounded-xl border border-red-200 bg-red-50">
-                  <HeroAlert.Indicator />
-                  <HeroAlert.Content>
-                    <HeroAlert.Description className="text-xs font-semibold text-red-700">
-                      {error}
-                    </HeroAlert.Description>
-                  </HeroAlert.Content>
-                </HeroAlert>
-              </View>
-            ) : null}
+          {/* Optional Error Banner (HeroUI Alert) */}
+          {error ? (
+            <View className="mx-5 mt-3">
+              <HeroAlert status="danger" className="rounded-xl border border-red-200 bg-red-50">
+                <HeroAlert.Indicator />
+                <HeroAlert.Content>
+                  <HeroAlert.Description className="text-xs font-semibold text-red-700">
+                    {error}
+                  </HeroAlert.Description>
+                </HeroAlert.Content>
+              </HeroAlert>
+            </View>
+          ) : null}
 
-            {/* Scrollable Body */}
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{
-                paddingHorizontal: 20,
-                paddingTop: 16,
-                paddingBottom: footer ? 12 : 28,
-              }}
-            >
-              {children}
-            </ScrollView>
+          {/* Scrollable Body */}
+          <ScrollView
+            style={{ flexShrink: 1 }}
+            nestedScrollEnabled
+            bounces={Platform.OS === 'ios'}
+            showsVerticalScrollIndicator
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={{
+              paddingHorizontal: 20,
+              paddingTop: 14,
+              paddingBottom: footer ? 16 : 28,
+            }}
+          >
+            {children}
+          </ScrollView>
 
-            {/* Optional Sticky Footer */}
-            {footer ? (
-              <SafeAreaView edges={['bottom']} className="bg-white">
-                <Separator />
-                <View className="px-5 pb-4 pt-3">{footer}</View>
-              </SafeAreaView>
-            ) : (
-              <SafeAreaView edges={['bottom']} />
-            )}
-          </Pressable>
-        </Pressable>
+          {/* Optional Sticky Footer */}
+          {footer ? (
+            <SafeAreaView edges={['bottom']} className="bg-white" style={{ flexShrink: 0 }}>
+              <Separator />
+              <View className="px-5 pb-3.5 pt-2.5">{footer}</View>
+            </SafeAreaView>
+          ) : (
+            <SafeAreaView edges={['bottom']} style={{ flexShrink: 0 }} />
+          )}
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );

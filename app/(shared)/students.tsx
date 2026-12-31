@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
@@ -18,12 +18,15 @@ import {
   ChevronRight,
   GraduationCap,
   Hash,
+  MapPin,
   MoreVertical,
   Pencil,
   Plus,
   Search,
   SlidersHorizontal,
   Trash2,
+  UserRound,
+  Users,
   X,
 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -44,6 +47,7 @@ import {
   statusTone,
 } from '@/components/ui';
 import { BottomDrawer, LoadMoreBar } from '@/components/BottomDrawer';
+import { FormSection } from '@/components/FormSection';
 import { DatePickerField } from '@/components/DateTimePickerField';
 import { PersonAvatar, PersonSelectField, type PersonOption } from '@/components/PersonSelectField';
 import { useAppToast } from '@/hooks/useAppToast';
@@ -80,6 +84,7 @@ function studentBadgeStyle(status: Student['status']) {
 
 export default function StudentsScreen() {
   const { profile, hasPermission } = useAuth();
+  const routeParams = useLocalSearchParams<{ classId?: string; sectionId?: string }>();
   const qc = useQueryClient();
   const canCreate = hasPermission(PERMISSIONS.STUDENTS_CREATE);
   const canUpdate = hasPermission(PERMISSIONS.STUDENTS_UPDATE);
@@ -98,8 +103,19 @@ export default function StudentsScreen() {
   }, [qc]);
   // Applied multi-select filters
   const [appliedStatuses, setAppliedStatuses] = useState<Student['status'][]>([]);
-  const [appliedClassIds, setAppliedClassIds] = useState<string[]>([]);
-  const [appliedSectionIds, setAppliedSectionIds] = useState<string[]>([]);
+  const [appliedClassIds, setAppliedClassIds] = useState<string[]>(() =>
+    routeParams.classId ? [routeParams.classId] : []
+  );
+  const [appliedSectionIds, setAppliedSectionIds] = useState<string[]>(() =>
+    routeParams.sectionId ? [routeParams.sectionId] : []
+  );
+
+  useEffect(() => {
+    if (routeParams.classId) {
+      setAppliedClassIds([routeParams.classId]);
+      setAppliedSectionIds(routeParams.sectionId ? [routeParams.sectionId] : []);
+    }
+  }, [routeParams.classId, routeParams.sectionId]);
 
   // Draft filters inside Filter Bottom Sheet
   const [filterOpen, setFilterOpen] = useState(false);
@@ -1050,88 +1066,120 @@ export default function StudentsScreen() {
       <BottomDrawer
         visible={drawer.type === 'create'}
         title="Add New Student"
-        subtitle="Admission # & roll # are auto-generated; section is optional."
+        subtitle="Admission # & roll # (e.g. C1-A-01) are auto-generated."
         error={drawerError}
         onClose={() => setDrawer({ type: 'none' })}
-        footer={<Button label="Create Student" onPress={() => createMut.mutate()} loading={createMut.isPending} />}
+        maxHeightPct="92%"
+        footer={<Button label="Create Student" size="sm" onPress={() => createMut.mutate()} loading={createMut.isPending} />}
       >
-        <PersonSelectField
-          label="Linked Student Login Account (Optional)"
-          modalTitle="Link Student User Account"
-          value={profileId}
-          onChange={(id) => {
-            setProfileId(id);
-            const picked = (usersQ.data ?? []).find((u) => u.id === id);
-            if (picked) {
-              const parts = picked.full_name.trim().split(/\s+/);
-              if (!firstName.trim()) setFirstName(parts[0] ?? '');
-              if (!lastName.trim() && parts.length > 1) setLastName(parts.slice(1).join(' '));
-              if (!email.trim()) setEmail(picked.email);
-              if (!phone.trim() && picked.phone) setPhone(picked.phone);
-            }
-          }}
-          options={studentUserOptions}
-          placeholder="Select student user account"
-          searchPlaceholder="Search by name, email, or phone..."
-          emptyText="No unlinked student-role accounts available"
-          allowClear
-          clearLabel="No login account linked"
-        />
-        <FormField label="First Name *" value={firstName} onChangeText={setFirstName} />
-        <FormField label="Last Name *" value={lastName} onChangeText={setLastName} />
-        <DatePickerField label="Date of Birth *" value={dob} onChange={setDob} maximumDate={new Date()} />
-        <Text className="mb-1 text-xs font-semibold text-slate-600">Gender *</Text>
-        <View className="mb-4 flex-row gap-2">
-          {GENDERS.map((g) => (
-            <TouchableOpacity
-              key={g}
-              onPress={() => setGender(g)}
-              className={`rounded-lg border px-3 py-1.5 ${gender === g ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
-            >
-              <Text className={`text-xs font-semibold ${gender === g ? 'text-white' : 'text-slate-700'}`}>{titleCaseStatus(g)}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-        <Text className="mb-1 text-xs font-semibold text-slate-600">Enroll in Class (optional)</Text>
-        <View className="mb-3 flex-row flex-wrap gap-1.5">
-          {(classesQ.data ?? []).map((c) => (
-            <TouchableOpacity
-              key={c.id}
-              onPress={() => { setClassId(c.id); setSectionId(''); }}
-              className={`rounded-lg border px-3 py-1.5 ${classId === c.id ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
-            >
-              <Text className={`text-xs font-semibold ${classId === c.id ? 'text-white' : 'text-slate-700'}`}>{c.name}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-        {classId ? (
-          <>
-            <Text className="mb-1 text-xs font-semibold text-slate-600">Section (optional)</Text>
-            <View className="mb-4 flex-row flex-wrap gap-1.5">
+        <FormSection
+          step={1}
+          title="Student Info"
+          subtitle="Identity, contact & login account"
+          icon={<UserRound size={15} color="#4338CA" />}
+        >
+          <PersonSelectField
+            label="Linked Student Login Account (Optional)"
+            modalTitle="Link Student User Account"
+            value={profileId}
+            onChange={(id) => {
+              setProfileId(id);
+              const picked = (usersQ.data ?? []).find((u) => u.id === id);
+              if (picked) {
+                const parts = picked.full_name.trim().split(/\s+/);
+                if (!firstName.trim()) setFirstName(parts[0] ?? '');
+                if (!lastName.trim() && parts.length > 1) setLastName(parts.slice(1).join(' '));
+                if (!email.trim()) setEmail(picked.email);
+                if (!phone.trim() && picked.phone) setPhone(picked.phone);
+              }
+            }}
+            options={studentUserOptions}
+            placeholder="Select student user account"
+            searchPlaceholder="Search by name, email, or phone..."
+            emptyText="No unlinked student-role accounts available"
+            allowClear
+            clearLabel="No login account linked"
+          />
+          <FormField label="First Name *" value={firstName} onChangeText={setFirstName} />
+          <FormField label="Last Name *" value={lastName} onChangeText={setLastName} />
+          <DatePickerField label="Date of Birth *" value={dob} onChange={setDob} maximumDate={new Date()} />
+          <Text className="mb-1 text-xs font-semibold text-slate-600">Gender *</Text>
+          <View className="mb-3 flex-row gap-2">
+            {GENDERS.map((g) => (
               <TouchableOpacity
-                onPress={() => setSectionId('')}
-                className={`rounded-lg border px-3 py-1.5 ${!sectionId ? 'border-slate-800 bg-slate-800' : 'border-slate-300 bg-white'}`}
+                key={g}
+                onPress={() => setGender(g)}
+                className={`rounded-lg border px-3 py-1.5 ${gender === g ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
               >
-                <Text className={`text-xs font-semibold ${!sectionId ? 'text-white' : 'text-slate-700'}`}>No Section</Text>
+                <Text className={`text-xs font-semibold ${gender === g ? 'text-white' : 'text-slate-700'}`}>{titleCaseStatus(g)}</Text>
               </TouchableOpacity>
-              {createClassSections.map((sec) => (
+            ))}
+          </View>
+          <FormField label="Blood Group (optional)" placeholder="e.g., O+" value={bloodGroup} onChangeText={setBloodGroup} />
+          <FormField label="Phone (optional)" keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
+          <FormField label="Email (optional)" keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} />
+        </FormSection>
+
+        <FormSection
+          step={2}
+          title="Academic"
+          subtitle="Class & optional section enrollment"
+          icon={<GraduationCap size={15} color="#0D9488" />}
+        >
+          <Text className="mb-1 text-xs font-semibold text-slate-600">Enroll in Class (optional)</Text>
+          <View className="mb-3 flex-row flex-wrap gap-1.5">
+            {(classesQ.data ?? []).map((c) => (
+              <TouchableOpacity
+                key={c.id}
+                onPress={() => { setClassId(c.id); setSectionId(''); }}
+                className={`rounded-lg border px-3 py-1.5 ${classId === c.id ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
+              >
+                <Text className={`text-xs font-semibold ${classId === c.id ? 'text-white' : 'text-slate-700'}`}>{c.name}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          {classId ? (
+            <>
+              <Text className="mb-1 text-xs font-semibold text-slate-600">Section (optional)</Text>
+              <View className="mb-3 flex-row flex-wrap gap-1.5">
                 <TouchableOpacity
-                  key={sec.id}
-                  onPress={() => setSectionId(sec.id)}
-                  className={`rounded-lg border px-3 py-1.5 ${sectionId === sec.id ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
+                  onPress={() => setSectionId('')}
+                  className={`rounded-lg border px-3 py-1.5 ${!sectionId ? 'border-slate-800 bg-slate-800' : 'border-slate-300 bg-white'}`}
                 >
-                  <Text className={`text-xs font-semibold ${sectionId === sec.id ? 'text-white' : 'text-slate-700'}`}>Sec {sec.name}</Text>
+                  <Text className={`text-xs font-semibold ${!sectionId ? 'text-white' : 'text-slate-700'}`}>No Section</Text>
                 </TouchableOpacity>
-              ))}
-            </View>
-          </>
-        ) : null}
-        <FormField label="Blood Group (optional)" placeholder="e.g., O+" value={bloodGroup} onChangeText={setBloodGroup} />
-        <FormField label="Phone (optional)" keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
-        <FormField label="Email (optional)" keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} />
-        <FormField label="Address (optional)" multiline value={address} onChangeText={setAddress} />
-        <FormField label="Emergency Contact Name" value={emergencyName} onChangeText={setEmergencyName} />
-        <FormField label="Emergency Contact Phone" keyboardType="phone-pad" value={emergencyPhone} onChangeText={setEmergencyPhone} />
+                {createClassSections.map((sec) => (
+                  <TouchableOpacity
+                    key={sec.id}
+                    onPress={() => setSectionId(sec.id)}
+                    className={`rounded-lg border px-3 py-1.5 ${sectionId === sec.id ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
+                  >
+                    <Text className={`text-xs font-semibold ${sectionId === sec.id ? 'text-white' : 'text-slate-700'}`}>Sec {sec.name}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </>
+          ) : null}
+        </FormSection>
+
+        <FormSection
+          step={3}
+          title="Parent / Guardian"
+          subtitle="Emergency & primary contact details"
+          icon={<Users size={15} color="#B45309" />}
+        >
+          <FormField label="Parent / Emergency Contact Name" value={emergencyName} onChangeText={setEmergencyName} placeholder="Father / mother / guardian name" />
+          <FormField label="Parent / Emergency Contact Phone" keyboardType="phone-pad" value={emergencyPhone} onChangeText={setEmergencyPhone} placeholder="+91 9876543210" />
+        </FormSection>
+
+        <FormSection
+          step={4}
+          title="Address"
+          subtitle="Residential address"
+          icon={<MapPin size={15} color="#0284C7" />}
+        >
+          <FormField label="Address (optional)" multiline value={address} onChangeText={setAddress} placeholder="House no., street, city, state, PIN" />
+        </FormSection>
       </BottomDrawer>
 
       {/* VIEW STUDENT 360 DRAWER */}
@@ -1249,78 +1297,108 @@ export default function StudentsScreen() {
         subtitle={activeStudent?.admission_number}
         error={drawerError}
         onClose={() => setDrawer({ type: 'none' })}
-        footer={<Button label="Save Changes" onPress={() => updateMut.mutate()} loading={updateMut.isPending} />}
+        maxHeightPct="92%"
+        footer={<Button label="Save Changes" size="sm" onPress={() => updateMut.mutate()} loading={updateMut.isPending} />}
       >
-        <PersonSelectField
-          label="Linked Student Login Account (Optional)"
-          modalTitle="Link Student User Account"
-          value={profileId}
-          onChange={setProfileId}
-          options={studentUserOptions}
-          placeholder="Select student user account"
-          searchPlaceholder="Search by name, email, or phone..."
-          emptyText="No unlinked student-role accounts available"
-          allowClear
-          clearLabel="No login account linked"
-        />
-        <FormField label="First Name *" value={firstName} onChangeText={setFirstName} />
-        <FormField label="Last Name *" value={lastName} onChangeText={setLastName} />
-        <DatePickerField label="Date of Birth *" value={dob} onChange={setDob} maximumDate={new Date()} />
-        <Text className="mb-1 text-xs font-semibold text-slate-600">Gender</Text>
-        <View className="mb-4 flex-row gap-2">
-          {GENDERS.map((g) => (
-            <TouchableOpacity
-              key={g}
-              onPress={() => setGender(g)}
-              className={`rounded-lg border px-3 py-1.5 ${gender === g ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
-            >
-              <Text className={`text-xs font-semibold ${gender === g ? 'text-white' : 'text-slate-700'}`}>{titleCaseStatus(g)}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <Text className="mb-1 text-xs font-semibold text-slate-600">Status</Text>
-        <View className="mb-4 flex-row flex-wrap gap-1.5">
-          {(['active', 'promoted', 'transferred', 'withdrawn', 'alumni'] as Student['status'][]).map((st) => (
-            <TouchableOpacity
-              key={st}
-              onPress={() => setEditStatus(st)}
-              className={`rounded-lg border px-3 py-1.5 ${editStatus === st ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
-            >
-              <Text className={`text-xs font-semibold ${editStatus === st ? 'text-white' : 'text-slate-700'}`}>{titleCaseStatus(st)}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {editActiveEnr ? (
-          <>
-            <Text className="mb-1 text-xs font-semibold text-slate-600">Assigned Section (optional)</Text>
-            <View className="mb-4 flex-row flex-wrap gap-1.5">
+        <FormSection
+          step={1}
+          title="Student Info"
+          subtitle="Identity, contact & login account"
+          icon={<UserRound size={15} color="#4338CA" />}
+        >
+          <PersonSelectField
+            label="Linked Student Login Account (Optional)"
+            modalTitle="Link Student User Account"
+            value={profileId}
+            onChange={setProfileId}
+            options={studentUserOptions}
+            placeholder="Select student user account"
+            searchPlaceholder="Search by name, email, or phone..."
+            emptyText="No unlinked student-role accounts available"
+            allowClear
+            clearLabel="No login account linked"
+          />
+          <FormField label="First Name *" value={firstName} onChangeText={setFirstName} />
+          <FormField label="Last Name *" value={lastName} onChangeText={setLastName} />
+          <DatePickerField label="Date of Birth *" value={dob} onChange={setDob} maximumDate={new Date()} />
+          <Text className="mb-1 text-xs font-semibold text-slate-600">Gender</Text>
+          <View className="mb-3 flex-row gap-2">
+            {GENDERS.map((g) => (
               <TouchableOpacity
-                onPress={() => setSectionId('')}
-                className={`rounded-lg border px-3 py-1.5 ${!sectionId ? 'border-slate-800 bg-slate-800' : 'border-slate-300 bg-white'}`}
+                key={g}
+                onPress={() => setGender(g)}
+                className={`rounded-lg border px-3 py-1.5 ${gender === g ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
               >
-                <Text className={`text-xs font-semibold ${!sectionId ? 'text-white' : 'text-slate-700'}`}>No Section</Text>
+                <Text className={`text-xs font-semibold ${gender === g ? 'text-white' : 'text-slate-700'}`}>{titleCaseStatus(g)}</Text>
               </TouchableOpacity>
-              {editClassSections.map((sec) => (
-                <TouchableOpacity
-                  key={sec.id}
-                  onPress={() => setSectionId(sec.id)}
-                  className={`rounded-lg border px-3 py-1.5 ${sectionId === sec.id ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
-                >
-                  <Text className={`text-xs font-semibold ${sectionId === sec.id ? 'text-white' : 'text-slate-700'}`}>Sec {sec.name}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
-        ) : null}
+            ))}
+          </View>
+          <FormField label="Blood Group" value={bloodGroup} onChangeText={setBloodGroup} />
+          <FormField label="Phone" keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
+          <FormField label="Email" keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} />
+        </FormSection>
 
-        <FormField label="Blood Group" value={bloodGroup} onChangeText={setBloodGroup} />
-        <FormField label="Phone" keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
-        <FormField label="Email" keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} />
-        <FormField label="Address" multiline value={address} onChangeText={setAddress} />
-        <FormField label="Emergency Contact Name" value={emergencyName} onChangeText={setEmergencyName} />
-        <FormField label="Emergency Contact Phone" keyboardType="phone-pad" value={emergencyPhone} onChangeText={setEmergencyPhone} />
+        <FormSection
+          step={2}
+          title="Academic"
+          subtitle="Enrollment status & assigned section"
+          icon={<GraduationCap size={15} color="#0D9488" />}
+        >
+          <Text className="mb-1 text-xs font-semibold text-slate-600">Status</Text>
+          <View className="mb-3 flex-row flex-wrap gap-1.5">
+            {(['active', 'promoted', 'transferred', 'withdrawn', 'alumni'] as Student['status'][]).map((st) => (
+              <TouchableOpacity
+                key={st}
+                onPress={() => setEditStatus(st)}
+                className={`rounded-lg border px-3 py-1.5 ${editStatus === st ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
+              >
+                <Text className={`text-xs font-semibold ${editStatus === st ? 'text-white' : 'text-slate-700'}`}>{titleCaseStatus(st)}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {editActiveEnr ? (
+            <>
+              <Text className="mb-1 text-xs font-semibold text-slate-600">Assigned Section (optional)</Text>
+              <View className="mb-3 flex-row flex-wrap gap-1.5">
+                <TouchableOpacity
+                  onPress={() => setSectionId('')}
+                  className={`rounded-lg border px-3 py-1.5 ${!sectionId ? 'border-slate-800 bg-slate-800' : 'border-slate-300 bg-white'}`}
+                >
+                  <Text className={`text-xs font-semibold ${!sectionId ? 'text-white' : 'text-slate-700'}`}>No Section</Text>
+                </TouchableOpacity>
+                {editClassSections.map((sec) => (
+                  <TouchableOpacity
+                    key={sec.id}
+                    onPress={() => setSectionId(sec.id)}
+                    className={`rounded-lg border px-3 py-1.5 ${sectionId === sec.id ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
+                  >
+                    <Text className={`text-xs font-semibold ${sectionId === sec.id ? 'text-white' : 'text-slate-700'}`}>Sec {sec.name}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </>
+          ) : null}
+        </FormSection>
+
+        <FormSection
+          step={3}
+          title="Parent / Guardian"
+          subtitle="Emergency & primary contact details"
+          icon={<Users size={15} color="#B45309" />}
+        >
+          <FormField label="Parent / Emergency Contact Name" value={emergencyName} onChangeText={setEmergencyName} />
+          <FormField label="Parent / Emergency Contact Phone" keyboardType="phone-pad" value={emergencyPhone} onChangeText={setEmergencyPhone} />
+        </FormSection>
+
+        <FormSection
+          step={4}
+          title="Address"
+          subtitle="Residential address"
+          icon={<MapPin size={15} color="#0284C7" />}
+        >
+          <FormField label="Address" multiline value={address} onChangeText={setAddress} />
+        </FormSection>
       </BottomDrawer>
 
       {/* PROMOTE STUDENT DRAWER */}

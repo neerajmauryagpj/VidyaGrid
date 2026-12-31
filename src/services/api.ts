@@ -464,6 +464,8 @@ export const admissionsService = {
       guardian_relationship: string;
       guardian_phone: string;
       guardian_email?: string | null;
+      previous_school?: string | null;
+      address?: string | null;
     }
   ) {
     const { data, error } = await supabase
@@ -700,20 +702,22 @@ export const studentsService = {
       .single();
     if (error) throw error;
 
-    // Optional initial enrollment with auto-generated roll number
+    // Optional initial enrollment with class + section wise auto-generated roll number
     if (payload.session_id && payload.class_id) {
-      const { data: rollNo } = await supabase.rpc('next_document_number', {
+      const { data: rollNo, error: rollErr } = await supabase.rpc('next_student_roll_number', {
         p_school_id: payload.school_id,
-        p_sequence_key: `roll_${payload.session_id}_${payload.class_id}`,
-        p_default_prefix: '',
+        p_session_id: payload.session_id,
+        p_class_id: payload.class_id,
+        p_section_id: payload.section_id || null,
       });
+      if (rollErr) throw rollErr;
       await supabase.from('student_enrollments').insert({
         school_id: payload.school_id,
         student_id: student.id,
         session_id: payload.session_id,
         class_id: payload.class_id,
         section_id: payload.section_id || null,
-        roll_number: rollNo ? String(rollNo).replace(/^0+/, '').padStart(2, '0') : null,
+        roll_number: rollNo ? String(rollNo) : null,
         status: 'active',
       });
     }
@@ -812,9 +816,31 @@ export const studentsService = {
   },
 
   async updateEnrollmentSection(enrollmentId: string, sectionId: string | null) {
+    const { data: enr, error: fetchErr } = await supabase
+      .from('student_enrollments')
+      .select('school_id, session_id, class_id, section_id')
+      .eq('id', enrollmentId)
+      .single();
+    if (fetchErr) throw fetchErr;
+
+    const patch: { section_id: string | null; roll_number?: string | null } = {
+      section_id: sectionId,
+    };
+
+    if ((enr.section_id ?? null) !== (sectionId ?? null)) {
+      const { data: newRoll, error: rollErr } = await supabase.rpc('next_student_roll_number', {
+        p_school_id: enr.school_id,
+        p_session_id: enr.session_id,
+        p_class_id: enr.class_id,
+        p_section_id: sectionId,
+      });
+      if (rollErr) throw rollErr;
+      patch.roll_number = newRoll ? String(newRoll) : null;
+    }
+
     const { error } = await supabase
       .from('student_enrollments')
-      .update({ section_id: sectionId })
+      .update(patch)
       .eq('id', enrollmentId);
     if (error) throw error;
   },
@@ -855,7 +881,15 @@ export const studentsService = {
       .eq('class_id', classId)
       .eq('status', 'active')
       .order('roll_number', { ascending: true });
-    if (sectionId) q = q.eq('section_id', sectionId);
+    // Strict class-only vs class+section isolation:
+    // - sectionId === undefined => all students in the class (e.g. class-wide exam marks)
+    // - sectionId === null      => ONLY students with NO section (section_id IS NULL)
+    // - sectionId is string     => ONLY students in that exact section
+    if (sectionId === null) {
+      q = q.is('section_id', null);
+    } else if (sectionId) {
+      q = q.eq('section_id', sectionId);
+    }
     if (sessionId) q = q.eq('session_id', sessionId);
     const { data, error } = await q;
     if (error) throw error;
@@ -1503,28 +1537,152 @@ export const attendanceService = {
     };
   },
 
-  async getMonthlyReport(year: number, month: number, sectionId?: string, studentId?: string) {
-    const { data, error } = await supabase.rpc('get_monthly_attendance', {
-      p_year: year,
-      p_month: month,
-      p_section_id: sectionId ?? null,
-      p_student_id: studentId ?? null,
-    });
-    if (error) throw error;
-    return data as {
-      year: number;
-      month: number;
-      records: Array<{
+  async getMonthlyReport(year: number, month: number, sectionFilter?: 'all' | 'none' | string, studentId?: string) {
+    const lastDay = new Date(year, month, 0).getDate();
+    const start = `${year}-${String(month).padStart(2, '0')}-01`;
+    const end = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+
+    let q = supabase
+      .from('student_attendance')
+      .select(
+        'id, student_id, attendance_date, status, remarks, students(first_name, last_name, admission_number), student_enrollments!inner(class_id, section_id, classes(name), sections(name))'
+      )
+      .gte('attendance_date', start)
+      .lte('attendance_date', end)
+      .order('attendance_date', { ascending: true });
+
+    if (studentId) q = q.eq('student_id', studentId);
+    if (sectionFilter === 'none') {
+      q = q.is('student_enrollments.section_id', null);
+    } else if (sectionFilter && sectionFilter !== 'all') {
+      q = q.eq('student_enrollments.section_id', sectionFilter);
+    }
+
+    const { data, error } = await q;
+    if (error) {
+      // Fallback to RPC if direct join is blocked by permissions; normalize both array & object shapes
+      const rpcSectionId =
+        sectionFilter && sectionFilter !== 'all' && sectionFilter !== 'none'
+          ? sectionFilter
+          : null;
+      const rpcRes = await supabase.rpc('get_monthly_attendance', {
+        p_year: year,
+        p_month: month,
+        p_section_id: rpcSectionId,
+        p_student_id: studentId ?? null,
+      });
+      if (rpcRes.error) throw error;
+      const raw = rpcRes.data;
+      const arr = Array.isArray(raw)
+        ? raw
+        : raw && typeof raw === 'object' && Array.isArray((raw as { records?: unknown[] }).records)
+        ? (raw as { records: unknown[] }).records
+        : [];
+      return {
+        year,
+        month,
+        records: (arr as Array<Record<string, unknown>>).map((r) => ({
+          student_id: String(r.student_id ?? ''),
+          student_name: String(r.student_name ?? 'Student'),
+          admission_number: String(r.admission_number ?? '—'),
+          class_label: null as string | null,
+          total_days: Number(r.total_days ?? 0),
+          present_days: Number(r.present_days ?? 0),
+          absent_days: Number(r.absent_days ?? 0),
+          late_days: Number(r.late_days ?? 0),
+          half_days: Number(r.half_days ?? 0),
+          leave_days: Number(r.leave_days ?? 0),
+          percentage: Number(r.percentage ?? 0),
+        })),
+      };
+    }
+
+    const byStudent = new Map<
+      string,
+      {
         student_id: string;
         student_name: string;
         admission_number: string;
+        class_label: string | null;
         total_days: number;
         present_days: number;
         absent_days: number;
         late_days: number;
+        half_days: number;
+        leave_days: number;
         percentage: number;
-      }>;
-    };
+      }
+    >();
+
+    for (const row of (data ?? []) as unknown as Array<{
+      student_id: string;
+      status: 'present' | 'absent' | 'late' | 'half_day' | 'leave';
+      students?: { first_name?: string; last_name?: string; admission_number?: string } | null;
+      student_enrollments?: {
+        classes?: { name?: string } | null;
+        sections?: { name?: string } | null;
+      } | null;
+    }>) {
+      const clsName = row.student_enrollments?.classes?.name ?? null;
+      const secName = row.student_enrollments?.sections?.name ?? null;
+      const classLabel = clsName ? (secName ? `${clsName} · Sec ${secName}` : `${clsName} (No Section)`) : null;
+      const existing = byStudent.get(row.student_id) ?? {
+        student_id: row.student_id,
+        student_name: `${row.students?.first_name ?? ''} ${row.students?.last_name ?? ''}`.trim() || 'Student',
+        admission_number: row.students?.admission_number ?? '—',
+        class_label: classLabel,
+        total_days: 0,
+        present_days: 0,
+        absent_days: 0,
+        late_days: 0,
+        half_days: 0,
+        leave_days: 0,
+        percentage: 0,
+      };
+      existing.total_days += 1;
+      if (row.status === 'present') existing.present_days += 1;
+      else if (row.status === 'absent') existing.absent_days += 1;
+      else if (row.status === 'late') existing.late_days += 1;
+      else if (row.status === 'half_day') existing.half_days += 1;
+      else if (row.status === 'leave') existing.leave_days += 1;
+      byStudent.set(row.student_id, existing);
+    }
+
+    const records = Array.from(byStudent.values())
+      .map((r) => {
+        const attended = r.present_days + r.late_days + r.half_days * 0.5;
+        return {
+          ...r,
+          percentage: r.total_days > 0 ? Math.round((attended / r.total_days) * 1000) / 10 : 0,
+        };
+      })
+      .sort((a, b) => a.student_name.localeCompare(b.student_name));
+
+    return { year, month, records };
+  },
+
+  async getStudentMonthlyDates(
+    studentId: string,
+    year: number,
+    month: number
+  ): Promise<Array<{ id: string; attendance_date: string; status: 'present' | 'absent' | 'late' | 'half_day' | 'leave'; remarks: string | null }>> {
+    const lastDay = new Date(year, month, 0).getDate();
+    const start = `${year}-${String(month).padStart(2, '0')}-01`;
+    const end = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    const { data, error } = await supabase
+      .from('student_attendance')
+      .select('id, attendance_date, status, remarks')
+      .eq('student_id', studentId)
+      .gte('attendance_date', start)
+      .lte('attendance_date', end)
+      .order('attendance_date', { ascending: true });
+    if (error) throw error;
+    return (data ?? []) as Array<{
+      id: string;
+      attendance_date: string;
+      status: 'present' | 'absent' | 'late' | 'half_day' | 'leave';
+      remarks: string | null;
+    }>;
   },
 
   async getCorrections(status?: string): Promise<AttendanceCorrectionRow[]> {
@@ -2358,12 +2516,16 @@ export const examsService = {
 };
 
 export const homeworkService = {
-  async list(sectionId?: string): Promise<HomeworkItem[]> {
+  async list(sectionId?: string | null): Promise<HomeworkItem[]> {
     let q = supabase
       .from('homework')
       .select('*, classes(name), sections(name), subjects(name), staff(name)')
       .order('due_date', { ascending: true });
-    if (sectionId) q = q.eq('section_id', sectionId);
+    if (sectionId === null) {
+      q = q.is('section_id', null);
+    } else if (sectionId) {
+      q = q.eq('section_id', sectionId);
+    }
     const { data, error } = await q;
     if (error) throw error;
     return (data ?? []) as HomeworkItem[];

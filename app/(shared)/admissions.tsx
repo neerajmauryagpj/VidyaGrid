@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Search, X } from 'lucide-react-native';
+import { GraduationCap, MapPin, Search, UserRound, Users, X } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -23,6 +23,7 @@ import {
   statusTone,
 } from '@/components/ui';
 import { BottomDrawer, LoadMoreBar, ModuleTopBar, RowActions } from '@/components/BottomDrawer';
+import { FormSection } from '@/components/FormSection';
 import { DatePickerField } from '@/components/DateTimePickerField';
 import { useAppToast } from '@/hooks/useAppToast';
 
@@ -62,6 +63,8 @@ export default function AdmissionsScreen() {
   const [appRel, setAppRel] = useState('father');
   const [appPhone, setAppPhone] = useState('');
   const [appEmail, setAppEmail] = useState('');
+  const [appPrevSchool, setAppPrevSchool] = useState('');
+  const [appAddress, setAppAddress] = useState('');
 
   // Enroll drawer state (section optional, roll number auto-generated!)
   const [enrollTarget, setEnrollTarget] = useState<AdmissionApplication | null>(null);
@@ -118,6 +121,8 @@ export default function AdmissionsScreen() {
     setAppRel('father');
     setAppPhone('');
     setAppEmail('');
+    setAppPrevSchool('');
+    setAppAddress('');
     setDrawer('application');
   };
 
@@ -133,6 +138,8 @@ export default function AdmissionsScreen() {
     setAppRel(a.guardian_relationship);
     setAppPhone(a.guardian_phone);
     setAppEmail(a.guardian_email ?? '');
+    setAppPrevSchool(a.previous_school ?? '');
+    setAppAddress(a.address ?? '');
     setDrawer('application');
   };
 
@@ -172,12 +179,19 @@ export default function AdmissionsScreen() {
       });
       if (!parsed.success) throw new Error(parsed.error.issues[0].message);
       return editingId
-        ? admissionsService.updateApplication(editingId, { ...parsed.data, guardian_email: parsed.data.guardian_email || null })
+        ? admissionsService.updateApplication(editingId, {
+            ...parsed.data,
+            guardian_email: parsed.data.guardian_email || null,
+            previous_school: appPrevSchool.trim() || null,
+            address: appAddress.trim() || null,
+          })
         : admissionsService.createApplication({
             school_id: profile.school_id,
             session_id: activeSession.id,
             ...parsed.data,
             guardian_email: parsed.data.guardian_email || null,
+            previous_school: appPrevSchool.trim() || null,
+            address: appAddress.trim() || null,
           });
     },
     onSuccess: async (app) => {
@@ -440,42 +454,87 @@ export default function AdmissionsScreen() {
         subtitle={activeSession ? `Session ${activeSession.name}` : 'Select an active session first'}
         error={drawerError}
         onClose={() => setDrawer('none')}
-        footer={<Button label={editingId ? 'Save Application' : 'Submit Application'} onPress={() => saveAppMut.mutate()} loading={saveAppMut.isPending} />}
+        maxHeightPct="92%"
+        footer={<Button label={editingId ? 'Save Application' : 'Submit Application'} size="sm" onPress={() => saveAppMut.mutate()} loading={saveAppMut.isPending} />}
       >
-        <FormField label="First Name" value={appFirst} onChangeText={setAppFirst} />
-        <FormField label="Last Name" value={appLast} onChangeText={setAppLast} />
-        <DatePickerField label="Date of Birth" value={appDob} onChange={setAppDob} maximumDate={new Date()} />
-        <Text className="mb-1 text-xs font-semibold text-slate-600">Gender</Text>
-        <View className="mb-4 flex-row gap-2">
-          {(['male', 'female', 'other'] as const).map((g) => (
-            <TouchableOpacity
-              key={g}
-              onPress={() => setAppGender(g)}
-              className={`rounded-lg border px-3 py-1.5 ${appGender === g ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
-            >
-              <Text className={`text-xs font-semibold ${appGender === g ? 'text-white' : 'text-slate-700'}`}>{titleCaseStatus(g)}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-        <Text className="mb-1 text-xs font-semibold text-slate-600">Applying For Class</Text>
-        <View className="mb-4 flex-row flex-wrap gap-1.5">
-          {(classesQ.data ?? []).map((c) => {
-            const picked = c.id === effectiveAppClassId;
-            return (
+        <FormSection
+          step={1}
+          title="Student Info"
+          subtitle="Applicant personal details"
+          icon={<UserRound size={15} color="#4338CA" />}
+        >
+          <FormField label="First Name *" value={appFirst} onChangeText={setAppFirst} />
+          <FormField label="Last Name *" value={appLast} onChangeText={setAppLast} />
+          <DatePickerField label="Date of Birth *" value={appDob} onChange={setAppDob} maximumDate={new Date()} />
+          <Text className="mb-1 text-xs font-semibold text-slate-600">Gender *</Text>
+          <View className="mb-3 flex-row gap-2">
+            {(['male', 'female', 'other'] as const).map((g) => (
               <TouchableOpacity
-                key={c.id}
-                onPress={() => setAppClassId(c.id)}
-                className={`rounded-lg border px-3 py-1.5 ${picked ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
+                key={g}
+                onPress={() => setAppGender(g)}
+                className={`rounded-lg border px-3 py-1.5 ${appGender === g ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
               >
-                <Text className={`text-xs font-semibold ${picked ? 'text-white' : 'text-slate-700'}`}>{c.name}</Text>
+                <Text className={`text-xs font-semibold ${appGender === g ? 'text-white' : 'text-slate-700'}`}>{titleCaseStatus(g)}</Text>
               </TouchableOpacity>
-            );
-          })}
-        </View>
-        <FormField label="Guardian Name" value={appGuardian} onChangeText={setAppGuardian} />
-        <FormField label="Relationship" value={appRel} onChangeText={setAppRel} placeholder="father / mother / guardian" />
-        <FormField label="Guardian Phone" keyboardType="phone-pad" value={appPhone} onChangeText={setAppPhone} />
-        <FormField label="Guardian Email (optional)" keyboardType="email-address" autoCapitalize="none" value={appEmail} onChangeText={setAppEmail} />
+            ))}
+          </View>
+        </FormSection>
+
+        <FormSection
+          step={2}
+          title="Academic"
+          subtitle="Applying class & previous school"
+          icon={<GraduationCap size={15} color="#0D9488" />}
+        >
+          <Text className="mb-1 text-xs font-semibold text-slate-600">Applying For Class *</Text>
+          <View className="mb-3 flex-row flex-wrap gap-1.5">
+            {(classesQ.data ?? []).map((c) => {
+              const picked = c.id === effectiveAppClassId;
+              return (
+                <TouchableOpacity
+                  key={c.id}
+                  onPress={() => setAppClassId(c.id)}
+                  className={`rounded-lg border px-3 py-1.5 ${picked ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'}`}
+                >
+                  <Text className={`text-xs font-semibold ${picked ? 'text-white' : 'text-slate-700'}`}>{c.name}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <FormField
+            label="Previous School (optional)"
+            value={appPrevSchool}
+            onChangeText={setAppPrevSchool}
+            placeholder="Name of previous school"
+          />
+        </FormSection>
+
+        <FormSection
+          step={3}
+          title="Parent / Guardian"
+          subtitle="Primary guardian contact details"
+          icon={<Users size={15} color="#B45309" />}
+        >
+          <FormField label="Guardian Name *" value={appGuardian} onChangeText={setAppGuardian} />
+          <FormField label="Relationship *" value={appRel} onChangeText={setAppRel} placeholder="father / mother / guardian" />
+          <FormField label="Guardian Phone *" keyboardType="phone-pad" value={appPhone} onChangeText={setAppPhone} />
+          <FormField label="Guardian Email (optional)" keyboardType="email-address" autoCapitalize="none" value={appEmail} onChangeText={setAppEmail} />
+        </FormSection>
+
+        <FormSection
+          step={4}
+          title="Address"
+          subtitle="Residential address"
+          icon={<MapPin size={15} color="#0284C7" />}
+        >
+          <FormField
+            label="Address (optional)"
+            value={appAddress}
+            onChangeText={setAppAddress}
+            multiline
+            placeholder="House no., street, city, state, PIN"
+          />
+        </FormSection>
       </BottomDrawer>
 
       {/* ENROLL DRAWER */}

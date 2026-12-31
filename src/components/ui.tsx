@@ -199,6 +199,7 @@ export function Button({
   label,
   onPress,
   variant = 'primary',
+  size = 'md',
   loading = false,
   disabled = false,
   icon,
@@ -207,6 +208,7 @@ export function Button({
   label: string;
   onPress: () => void;
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
+  size?: 'sm' | 'md';
   loading?: boolean;
   disabled?: boolean;
   icon?: React.ReactNode;
@@ -231,15 +233,18 @@ export function Button({
         ? 'text-indigo-700'
         : '';
   const isDisabled = disabled || loading;
+  const isSmall = size === 'sm';
 
   return (
     <HeroButton
       onPress={onPress}
       isDisabled={isDisabled}
       variant={heroVariant}
+      size={isSmall ? 'sm' : 'md'}
       feedbackVariant="scale"
       accessibilityLabel={label}
-      className={`min-h-[46px] rounded-xl px-4 ${variantClass} ${className}`}
+      style={isSmall ? { minHeight: 36, height: 36, paddingVertical: 0 } : undefined}
+      className={`${isSmall ? 'rounded-xl px-3' : 'min-h-[46px] rounded-xl px-4'} ${variantClass} ${className}`}
     >
       {loading ? (
         <Spinner
@@ -249,7 +254,7 @@ export function Button({
       ) : (
         <>
           {icon ? <View className="mr-1.5">{icon}</View> : null}
-          <HeroButton.Label className={`text-sm font-semibold ${textClass}`}>{label}</HeroButton.Label>
+          <HeroButton.Label className={`${isSmall ? 'text-xs' : 'text-sm'} font-semibold ${textClass}`}>{label}</HeroButton.Label>
         </>
       )}
     </HeroButton>

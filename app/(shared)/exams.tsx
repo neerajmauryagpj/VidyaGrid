@@ -105,7 +105,7 @@ export default function ExamsScreen() {
   });
   const rosterQ = useQuery({
     queryKey: ['marks-roster', marksTarget?.class_id],
-    queryFn: () => studentsService.getRoster(marksTarget!.class_id, null),
+    queryFn: () => studentsService.getRoster(marksTarget!.class_id, undefined),
     enabled: Boolean(marksTarget?.class_id),
     staleTime: 0,
   });

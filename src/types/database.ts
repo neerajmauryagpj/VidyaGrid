@@ -130,6 +130,8 @@ export interface AdmissionApplication {
   guardian_relationship: string;
   guardian_phone: string;
   guardian_email: string | null;
+  previous_school?: string | null;
+  address?: string | null;
   status: ApplicationStatus;
   enrolled_student_id: string | null;
   created_at: string;
@@ -429,8 +431,17 @@ export interface PrincipalDashboardData {
   homework_active: number;
 }
 
+export interface TeacherAssignedClassItem {
+  class_id: string;
+  section_id: string | null;
+  label: string;
+  student_count: number;
+}
+
 export interface TeacherDashboardData {
   assigned_classes: number;
+  assigned_class_labels?: string[];
+  assigned_class_items?: TeacherAssignedClassItem[];
   pending_homework_reviews: number;
   today_periods: number;
   upcoming_exams: number;

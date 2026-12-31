@@ -1,22 +1,24 @@
 import React from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Image, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Redirect } from 'expo-router';
-import { GraduationCap } from 'lucide-react-native';
 import { useAuth } from '@/providers/AuthProvider';
-import { THEME_COLORS } from '@/constants';
+
+const SPLASH_IMAGE = require('../assets/images/splash.jpg');
+const PORTRAIT_PHONE_MAX_RATIO = 0.62;
 
 export default function IndexScreen() {
   const { session, isLoading, isAccessLoading, homeRoute, roles } = useAuth();
+  const { width, height } = useWindowDimensions();
+  const isPortraitPhone = height > 0 && width / height <= PORTRAIT_PHONE_MAX_RATIO;
 
   if (isLoading || isAccessLoading) {
     return (
-      <View className="flex-1 items-center justify-center bg-slate-50">
-        <View className="mb-4 h-16 w-16 items-center justify-center rounded-3xl bg-indigo-700 shadow-md">
-          <GraduationCap size={32} color="#FFFFFF" />
-        </View>
-        <Text className="text-xl font-bold text-slate-900">VidyaGrid</Text>
-        <Text className="mt-1 text-xs text-slate-500">Loading your school workspace...</Text>
-        <ActivityIndicator size="small" color={THEME_COLORS.primary} style={{ marginTop: 20 }} />
+      <View style={styles.container}>
+        <Image
+          source={SPLASH_IMAGE}
+          resizeMode={isPortraitPhone ? 'cover' : 'contain'}
+          style={styles.image}
+        />
       </View>
     );
   }
@@ -31,3 +33,19 @@ export default function IndexScreen() {
 
   return <Redirect href={homeRoute as never} />;
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    backgroundColor: '#F4F9FF',
+  },
+  image: {
+    width: '100%',
+    height: '100%',
+  },
+});
