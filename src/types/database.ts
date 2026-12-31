@@ -33,6 +33,32 @@ export interface School {
   is_active: boolean;
 }
 
+export interface SchoolSettingItem {
+  id: string;
+  school_id: string;
+  setting_key: string;
+  setting_value: unknown;
+  description: string | null;
+  updated_at?: string;
+}
+
+export interface DepartmentItem {
+  id: string;
+  school_id?: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  is_active: boolean;
+}
+
+export interface DesignationItem {
+  id: string;
+  school_id?: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+}
+
 export interface AcademicSession {
   id: string;
   school_id: string;

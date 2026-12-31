@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolvePermission, getPrimaryRole, getHomeRouteForRole } from '../src/permissions/rbac';
-import { formatCurrency, getInitials, titleCaseStatus } from '../src/utils/format';
-import { loginSchema, leaveApplicationSchema, collectFeeSchema, otpVerifySchema } from '../src/schemas';
+import {
+  formatCurrency,
+  getErrorMessage,
+  getInitials,
+  isNetworkError,
+  NETWORK_ERROR_MESSAGE,
+  titleCaseStatus,
+} from '../src/utils/format';
+import { loginSchema, leaveApplicationSchema, collectFeeSchema, otpVerifySchema, resetPasswordSchema } from '../src/schemas';
 
 test('RBAC: explicit user DENY always overrides role ALLOW and even super_admin', () => {
   const denied = resolvePermission(
@@ -66,6 +73,10 @@ test('Zod schemas: auth, OTP, leave dates, and fee validation', () => {
   assert.equal(otpVerifySchema.safeParse({ email: 'a@b.co', token: '12345' }).success, false);
   assert.equal(otpVerifySchema.safeParse({ email: 'a@b.co', token: '123456' }).success, true);
 
+  assert.equal(resetPasswordSchema.safeParse({ password: '123', confirmPassword: '123' }).success, false);
+  assert.equal(resetPasswordSchema.safeParse({ password: 'secret!', confirmPassword: 'other!' }).success, false);
+  assert.equal(resetPasswordSchema.safeParse({ password: 'secret!', confirmPassword: 'secret!' }).success, true);
+
   assert.equal(
     leaveApplicationSchema.safeParse({
       leave_type_id: '00000000-0000-0000-0000-000000000001',
@@ -78,4 +89,29 @@ test('Zod schemas: auth, OTP, leave dates, and fee validation', () => {
 
   assert.equal(collectFeeSchema.safeParse({ amount: -100, payment_method: 'cash' }).success, false);
   assert.equal(collectFeeSchema.safeParse({ amount: 2500, payment_method: 'upi' }).success, true);
+});
+
+test('Error formatting: hides backend network errors behind friendly internet message', () => {
+  assert.equal(isNetworkError(new Error('TypeError: Network request failed')), true);
+  assert.equal(isNetworkError('Failed to fetch'), true);
+  assert.equal(
+    isNetworkError({ message: 'Failed to send a request to the Edge Function' }),
+    true
+  );
+  assert.equal(
+    isNetworkError({
+      message: 'Something failed',
+      details: 'TypeError: Network request failed',
+    }),
+    true
+  );
+  assert.equal(getErrorMessage(new TypeError('Network request failed')), NETWORK_ERROR_MESSAGE);
+  assert.equal(getErrorMessage('Failed to fetch'), NETWORK_ERROR_MESSAGE);
+
+  // Non-network DB errors still return their specific humanized messages
+  assert.equal(isNetworkError('duplicate key value violates unique constraint "uq_timetable_period"'), false);
+  assert.match(
+    getErrorMessage('duplicate key value violates unique constraint "uq_timetable_period"'),
+    /already scheduled/i
+  );
 });

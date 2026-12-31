@@ -15,6 +15,7 @@ import {
   Megaphone,
   Package,
   School,
+  Settings,
   Shield,
   UserCheck,
   UserPlus,
@@ -132,6 +133,7 @@ export default function AdminDashboardScreen() {
           <SectionHeader title="School Modules" subtitle="Role-authorized school operations" />
           <View className="flex-row flex-wrap justify-between">
             <ModuleTile label="School Setup" subtitle="Sessions & classes" icon={<School size={18} color="#4338CA" />} onPress={() => nav('/(shared)/academics')} />
+            <ModuleTile label="School Settings" subtitle="Info & config" icon={<Settings size={18} color="#4F46E5" />} color="#4F46E5" onPress={() => nav('/(shared)/school-settings')} />
             <ModuleTile label="Admissions" subtitle="Enquiries & forms" icon={<UserPlus size={18} color="#B45309" />} color="#B45309" onPress={() => nav('/(shared)/admissions')} />
             <ModuleTile label="Students" subtitle="Profiles & guardians" icon={<Users size={18} color="#0284C7" />} color="#0284C7" onPress={() => nav('/(shared)/students')} />
             <ModuleTile label="Staff & HR" subtitle="Attendance, leave & payroll" icon={<UserCheck size={18} color="#0D9488" />} color="#0D9488" onPress={() => nav('/(shared)/staff')} />

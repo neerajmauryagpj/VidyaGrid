@@ -318,13 +318,22 @@ export default function ProfileScreen() {
             Administration
           </Text>
           {canManageSettings ? (
-            <TouchableOpacity
-              onPress={() => router.navigate('/(shared)/academics' as never)}
-              className="flex-row items-center justify-between border-b border-slate-100 py-3"
-            >
-              <Text className="text-xs font-bold text-slate-800">School & Academic Setup</Text>
-              <ChevronRight size={16} color="#94A3B8" />
-            </TouchableOpacity>
+            <>
+              <TouchableOpacity
+                onPress={() => router.navigate('/(shared)/academics' as never)}
+                className="flex-row items-center justify-between border-b border-slate-100 py-3"
+              >
+                <Text className="text-xs font-bold text-slate-800">School & Academic Setup</Text>
+                <ChevronRight size={16} color="#94A3B8" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => router.navigate('/(shared)/school-settings' as never)}
+                className="flex-row items-center justify-between border-b border-slate-100 py-3"
+              >
+                <Text className="text-xs font-bold text-slate-800">School Info & Configuration</Text>
+                <ChevronRight size={16} color="#94A3B8" />
+              </TouchableOpacity>
+            </>
           ) : null}
           {canManageUsers ? (
             <TouchableOpacity

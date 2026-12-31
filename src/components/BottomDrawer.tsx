@@ -19,6 +19,7 @@ import {
   Separator,
   Spinner,
 } from 'heroui-native';
+import { getErrorMessage } from '@/utils/format';
 
 /**
  * Consistent top header bar for every ERP module (backed by HeroUI Card + Button):
@@ -42,29 +43,30 @@ export function ModuleTopBar({
   hideAction?: boolean;
 }) {
   return (
-    <HeroCard className="mb-4 flex-row flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200/80 bg-surface p-3.5">
-      <View className="min-w-[140px] flex-1 pr-2">
-        <Text className="text-base font-extrabold text-slate-900" numberOfLines={1}>
+    <HeroCard className="mb-3 flex-row flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-surface p-3">
+      <View className="min-w-[130px] flex-1 pr-1.5">
+        <Text className="text-[15px] font-extrabold text-slate-900" numberOfLines={1}>
           {title}
         </Text>
         {subtitle ? (
-          <Text className="mt-0.5 text-xs text-slate-500" numberOfLines={1}>
+          <Text className="text-[11px] text-slate-500" numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}
       </View>
 
-      <View className="flex-row items-center gap-2">
+      <View className="flex-row items-center gap-1.5">
         {secondaryActionLabel && onSecondaryAction ? (
           <HeroButton
             onPress={onSecondaryAction}
             variant="secondary"
             feedbackVariant="scale"
             size="sm"
-            className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3"
+            className="rounded-lg border border-slate-300 bg-white px-2.5"
+            style={{ height: 32, minHeight: 32, paddingVertical: 0 }}
           >
-            <Plus size={15} color="#334155" />
-            <HeroButton.Label className="ml-1 text-xs font-bold text-slate-700">
+            <Plus size={13} color="#334155" />
+            <HeroButton.Label className="ml-1 text-[11px] font-bold text-slate-700">
               {secondaryActionLabel}
             </HeroButton.Label>
           </HeroButton>
@@ -77,10 +79,11 @@ export function ModuleTopBar({
             feedbackVariant="scale"
             size="sm"
             accessibilityLabel={actionLabel}
-            className="min-h-[40px] rounded-xl px-3.5"
+            className="rounded-lg px-2.5"
+            style={{ height: 32, minHeight: 32, paddingVertical: 0 }}
           >
-            <Plus size={16} color="#FFFFFF" />
-            <HeroButton.Label className="ml-1 text-xs font-bold text-white">
+            <Plus size={14} color="#FFFFFF" />
+            <HeroButton.Label className="ml-1 text-[11px] font-bold text-white">
               {actionLabel}
             </HeroButton.Label>
           </HeroButton>
@@ -163,7 +166,7 @@ export function BottomDrawer({
                 <HeroAlert.Indicator />
                 <HeroAlert.Content>
                   <HeroAlert.Description className="text-xs font-semibold text-red-700">
-                    {error}
+                    {getErrorMessage(error)}
                   </HeroAlert.Description>
                 </HeroAlert.Content>
               </HeroAlert>
@@ -220,7 +223,7 @@ export function RowActions({
 }) {
   if (!onEdit && !onDelete) return null;
   return (
-    <View className="flex-row items-center gap-1.5">
+    <View className={compact ? 'flex-row items-center gap-1' : 'flex-row items-center gap-1.5'}>
       {onEdit ? (
         <HeroButton
           onPress={onEdit}
@@ -229,9 +232,14 @@ export function RowActions({
           size="sm"
           isIconOnly={compact}
           accessibilityLabel={editLabel}
-          className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5"
+          className={compact ? 'rounded-md border border-indigo-200 bg-indigo-50' : 'rounded-lg border border-indigo-200 bg-indigo-50 px-2'}
+          style={
+            compact
+              ? { width: 28, height: 28, minWidth: 28, minHeight: 28, paddingHorizontal: 0, paddingVertical: 0 }
+              : { height: 30, minHeight: 30, paddingVertical: 0 }
+          }
         >
-          <Pencil size={13} color="#4338CA" />
+          <Pencil size={compact ? 12 : 12} color="#4338CA" />
           {!compact ? (
             <HeroButton.Label className="ml-1 text-[11px] font-bold text-indigo-700">
               {editLabel}
@@ -248,9 +256,14 @@ export function RowActions({
           size="sm"
           isIconOnly={compact}
           accessibilityLabel="Delete"
-          className="rounded-lg border border-red-200 px-2.5"
+          className={compact ? 'rounded-md border border-red-200' : 'rounded-lg border border-red-200 px-2'}
+          style={
+            compact
+              ? { width: 28, height: 28, minWidth: 28, minHeight: 28, paddingHorizontal: 0, paddingVertical: 0 }
+              : { height: 30, minHeight: 30, paddingVertical: 0 }
+          }
         >
-          <Trash2 size={13} color="#DC2626" />
+          <Trash2 size={compact ? 12 : 12} color="#DC2626" />
           {!compact ? (
             <HeroButton.Label className="ml-1 text-[11px] font-bold text-red-700">
               Delete

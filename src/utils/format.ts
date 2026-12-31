@@ -62,7 +62,73 @@ export function getInitials(name: string | null | undefined): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+export const NETWORK_ERROR_MESSAGE =
+  'Internet error. Please check your internet connection and try again.';
+
+const NETWORK_ERROR_PATTERNS = [
+  'network request failed',
+  'failed to fetch',
+  'fetch failed',
+  'load failed',
+  'network error',
+  'networkerror',
+  'failed to send a request to the edge function',
+  'internet connection',
+  'no internet',
+  'appears to be offline',
+  'err_internet_disconnected',
+  'err_name_not_resolved',
+  'err_network',
+  'err_connection',
+  'enotfound',
+  'econnrefused',
+  'econnreset',
+  'etimedout',
+  'enetunreach',
+  'ehostunreach',
+  'eai_again',
+  'unable to resolve host',
+  'unknownhostexception',
+  'sockettimeoutexception',
+  'connectexception',
+  'request timed out',
+  'connection timed out',
+  'hostname could not be found',
+];
+
+function extractErrorText(error: unknown): string {
+  if (!error) return '';
+  if (typeof error === 'string') return error;
+  if (error instanceof Error) {
+    const extra = error as Error & { details?: unknown; hint?: unknown; code?: unknown };
+    return [error.name, error.message, extra.details, extra.hint, extra.code]
+      .filter((v) => v !== undefined && v !== null && String(v).trim().length > 0)
+      .map(String)
+      .join(' ');
+  }
+  if (typeof error === 'object') {
+    const obj = error as Record<string, unknown>;
+    return [obj.name, obj.message, obj.details, obj.hint, obj.error, obj.error_description, obj.code]
+      .filter((v) => v !== undefined && v !== null && String(v).trim().length > 0)
+      .map(String)
+      .join(' ');
+  }
+  return String(error);
+}
+
+export function isNetworkError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return true;
+  }
+  const combined = extractErrorText(error).toLowerCase();
+  if (!combined) return false;
+  return NETWORK_ERROR_PATTERNS.some((pattern) => combined.includes(pattern));
+}
+
 function humanizeDatabaseError(raw: string): string {
+  if (isNetworkError(raw)) {
+    return NETWORK_ERROR_MESSAGE;
+  }
   const lower = raw.toLowerCase();
   if (lower.includes('uq_timetable_period')) {
     return 'This period is already scheduled for this class on the selected day. Edit the existing entry or pick another period.';
@@ -86,7 +152,8 @@ function humanizeDatabaseError(raw: string): string {
 }
 
 export function getErrorMessage(error: unknown, fallback = 'Something went wrong. Please try again.'): string {
-  if (!error) return fallback;
+  if (!error) return isNetworkError(error) ? NETWORK_ERROR_MESSAGE : fallback;
+  if (isNetworkError(error)) return NETWORK_ERROR_MESSAGE;
   if (typeof error === 'string') return humanizeDatabaseError(error);
   if (error instanceof Error) return humanizeDatabaseError(error.message || fallback);
   if (typeof error === 'object' && 'message' in error) {

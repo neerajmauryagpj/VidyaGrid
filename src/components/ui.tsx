@@ -15,7 +15,7 @@ import { useSegments } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { Inbox, RefreshCw } from 'lucide-react-native';
+import { Inbox, RefreshCw, WifiOff } from 'lucide-react-native';
 import {
   Alert as HeroAlert,
   Button as HeroButton,
@@ -32,6 +32,7 @@ import {
   type ChipColor,
 } from 'heroui-native';
 import { THEME_COLORS } from '@/constants';
+import { getErrorMessage, isNetworkError, NETWORK_ERROR_MESSAGE } from '@/utils/format';
 import type { TrendPoint } from '@/types/database';
 
 // -----------------------------------------------------------------------------
@@ -542,16 +543,28 @@ export function ErrorState({
   message: string;
   onRetry?: () => void;
 }) {
+  const offline = isNetworkError(message);
+  const displayMessage = offline ? NETWORK_ERROR_MESSAGE : getErrorMessage(message);
+
   return (
     <View className="gap-3">
-      <HeroAlert status="danger" className="rounded-2xl border border-red-200 bg-red-50">
-        <HeroAlert.Indicator />
+      <HeroAlert
+        status={offline ? 'warning' : 'danger'}
+        className={`rounded-2xl border ${offline ? 'border-amber-200 bg-amber-50' : 'border-red-200 bg-red-50'}`}
+      >
+        {offline ? (
+          <View className="mt-0.5 mr-2">
+            <WifiOff size={18} color="#B45309" />
+          </View>
+        ) : (
+          <HeroAlert.Indicator />
+        )}
         <HeroAlert.Content>
-          <HeroAlert.Title className="text-sm font-semibold text-red-800">
-            Unable to load data
+          <HeroAlert.Title className={`text-sm font-semibold ${offline ? 'text-amber-900' : 'text-red-800'}`}>
+            {offline ? 'No Internet Connection' : 'Unable to load data'}
           </HeroAlert.Title>
-          <HeroAlert.Description className="text-xs text-red-700">
-            {message}
+          <HeroAlert.Description className={`text-xs ${offline ? 'text-amber-800' : 'text-red-700'}`}>
+            {displayMessage}
           </HeroAlert.Description>
         </HeroAlert.Content>
       </HeroAlert>
@@ -559,6 +572,7 @@ export function ErrorState({
         <View className="items-center">
           <Button
             label="Retry"
+            size="sm"
             onPress={onRetry}
             variant="secondary"
             icon={<RefreshCw size={14} color={THEME_COLORS.text} />}

@@ -11,6 +11,8 @@ import type {
   BookIssue,
   BookItem,
   ClassItem,
+  DepartmentItem,
+  DesignationItem,
   Examination,
   ExpenseRecord,
   FeeInvoice,
@@ -26,6 +28,7 @@ import type {
   PrincipalDashboardData,
   ReportCard,
   School,
+  SchoolSettingItem,
   SectionItem,
   StaffMember,
   Student,
@@ -70,6 +73,22 @@ export const authService = {
   async resetPassword(email: string) {
     const { error } = await supabase.auth.resetPasswordForEmail(email);
     if (error) throw error;
+  },
+
+  async verifyRecoveryOtp(email: string, token: string) {
+    const { data, error } = await supabase.auth.verifyOtp({
+      email,
+      token,
+      type: 'recovery',
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async updatePassword(password: string) {
+    const { data, error } = await supabase.auth.updateUser({ password });
+    if (error) throw error;
+    return data;
   },
 
   async signOut() {
@@ -143,6 +162,62 @@ export const schoolService = {
     const { data, error } = await supabase.from('schools').select('*').limit(1).maybeSingle();
     if (error) throw error;
     return data as School | null;
+  },
+
+  async updateSchool(
+    schoolId: string,
+    payload: {
+      name: string;
+      code?: string | null;
+      affiliation_number?: string | null;
+      address?: string | null;
+      city?: string | null;
+      state?: string | null;
+      postal_code?: string | null;
+      phone?: string | null;
+      email?: string | null;
+      website?: string | null;
+      timezone: string;
+      currency: string;
+      default_locale: string;
+    }
+  ): Promise<School> {
+    const { data, error } = await supabase
+      .from('schools')
+      .update(payload)
+      .eq('id', schoolId)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return data as School;
+  },
+
+  async getSchoolSettings(schoolId: string): Promise<SchoolSettingItem[]> {
+    const { data, error } = await supabase
+      .from('school_settings')
+      .select('*')
+      .eq('school_id', schoolId)
+      .order('setting_key', { ascending: true });
+    if (error) throw error;
+    return (data ?? []) as SchoolSettingItem[];
+  },
+
+  async upsertSchoolSettingsBatch(
+    schoolId: string,
+    items: Array<{ setting_key: string; setting_value: unknown; description?: string }>
+  ): Promise<SchoolSettingItem[]> {
+    const rows = items.map((item) => ({
+      school_id: schoolId,
+      setting_key: item.setting_key,
+      setting_value: item.setting_value,
+      description: item.description ?? null,
+    }));
+    const { data, error } = await supabase
+      .from('school_settings')
+      .upsert(rows, { onConflict: 'school_id,setting_key' })
+      .select('*');
+    if (error) throw error;
+    return (data ?? []) as SchoolSettingItem[];
   },
 
   async getSessions(): Promise<AcademicSession[]> {
@@ -1173,16 +1248,91 @@ export const staffService = {
     return (data ?? []) as StaffMember[];
   },
 
-  async getDepartments() {
-    const { data, error } = await supabase.from('departments').select('id, name').order('name');
+  async getDepartments(): Promise<DepartmentItem[]> {
+    const { data, error } = await supabase
+      .from('departments')
+      .select('id, school_id, name, code, description, is_active')
+      .order('name');
     if (error) throw error;
-    return (data ?? []) as Array<{ id: string; name: string }>;
+    return (data ?? []) as DepartmentItem[];
   },
 
-  async getDesignations() {
-    const { data, error } = await supabase.from('designations').select('id, name').order('name');
+  async createDepartment(payload: {
+    school_id: string;
+    name: string;
+    code?: string | null;
+    description?: string | null;
+    is_active?: boolean;
+  }): Promise<DepartmentItem> {
+    const { data, error } = await supabase
+      .from('departments')
+      .insert({ ...payload, is_active: payload.is_active ?? true })
+      .select('id, school_id, name, code, description, is_active')
+      .single();
     if (error) throw error;
-    return (data ?? []) as Array<{ id: string; name: string }>;
+    return data as DepartmentItem;
+  },
+
+  async updateDepartment(
+    id: string,
+    payload: { name: string; code?: string | null; description?: string | null; is_active?: boolean }
+  ): Promise<DepartmentItem> {
+    const { data, error } = await supabase
+      .from('departments')
+      .update(payload)
+      .eq('id', id)
+      .select('id, school_id, name, code, description, is_active')
+      .single();
+    if (error) throw error;
+    return data as DepartmentItem;
+  },
+
+  async deleteDepartment(id: string) {
+    const { error } = await supabase.from('departments').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async getDesignations(): Promise<DesignationItem[]> {
+    const { data, error } = await supabase
+      .from('designations')
+      .select('id, school_id, name, description, is_active')
+      .order('name');
+    if (error) throw error;
+    return (data ?? []) as DesignationItem[];
+  },
+
+  async createDesignation(payload: {
+    school_id: string;
+    name: string;
+    description?: string | null;
+    is_active?: boolean;
+  }): Promise<DesignationItem> {
+    const { data, error } = await supabase
+      .from('designations')
+      .insert({ ...payload, is_active: payload.is_active ?? true })
+      .select('id, school_id, name, description, is_active')
+      .single();
+    if (error) throw error;
+    return data as DesignationItem;
+  },
+
+  async updateDesignation(
+    id: string,
+    payload: { name: string; description?: string | null; is_active?: boolean }
+  ): Promise<DesignationItem> {
+    const { data, error } = await supabase
+      .from('designations')
+      .update(payload)
+      .eq('id', id)
+      .select('id, school_id, name, description, is_active')
+      .single();
+    if (error) throw error;
+    return data as DesignationItem;
+  },
+
+  async deleteDesignation(id: string) {
+    const { error } = await supabase.from('designations').delete().eq('id', id);
+    if (error) throw error;
   },
 
   async createStaff(payload: {

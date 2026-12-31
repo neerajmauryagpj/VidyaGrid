@@ -2,6 +2,7 @@ import React, { useCallback, useMemo } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { AlertCircle, CheckCircle2, Info, TriangleAlert, X } from 'lucide-react-native';
 import { Toast, useToast } from 'heroui-native';
+import { getErrorMessage, isNetworkError, NETWORK_ERROR_MESSAGE } from '@/utils/format';
 
 export type AppToastKind = 'success' | 'error' | 'warning' | 'info';
 
@@ -75,6 +76,9 @@ export function useAppToast() {
 
   const show = useCallback(
     (kind: AppToastKind, message: string, title?: string, duration?: number) => {
+      const offline = kind === 'error' && isNetworkError(message);
+      const displayMessage = kind === 'error' ? (offline ? NETWORK_ERROR_MESSAGE : getErrorMessage(message)) : message;
+      const displayTitle = title ?? (offline ? 'No Internet Connection' : TOAST_STYLES[kind].defaultTitle);
       const cfg = TOAST_STYLES[kind];
       toast.show({
         duration: duration ?? cfg.defaultDuration,
@@ -110,13 +114,13 @@ export function useAppToast() {
               </View>
               <View className="flex-1 pr-2">
                 <Text style={{ color: cfg.title, fontSize: 13, fontWeight: '700' }}>
-                  {title ?? cfg.defaultTitle}
+                  {displayTitle}
                 </Text>
                 <Text
                   style={{ color: cfg.text, fontSize: 12, marginTop: 2, lineHeight: 16 }}
                   numberOfLines={4}
                 >
-                  {message}
+                  {displayMessage}
                 </Text>
               </View>
               <TouchableOpacity

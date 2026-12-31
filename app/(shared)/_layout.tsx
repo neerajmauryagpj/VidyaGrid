@@ -41,6 +41,7 @@ export default function SharedModulesLayout() {
         }}
       >
         <Stack.Screen name="academics" />
+        <Stack.Screen name="school-settings" />
         <Stack.Screen name="admissions" />
         <Stack.Screen name="students" />
         <Stack.Screen name="staff" />

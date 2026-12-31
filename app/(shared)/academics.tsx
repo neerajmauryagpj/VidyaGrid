@@ -235,6 +235,7 @@ export default function AcademicsScreen() {
     onSuccess: async () => {
       setDrawer('none');
       await refreshKey('sections');
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
       setToast({ kind: 'success', text: editingId ? 'Section updated.' : 'Section added.' });
     },
     onError: showDrawerError,
@@ -289,6 +290,9 @@ export default function AcademicsScreen() {
       setDrawer('none');
       const keyMap = { session: 'sessions', class: 'classes', section: 'sections', subject: 'subjects', holiday: 'holidays' };
       await refreshKey(keyMap[target.kind]);
+      if (target.kind === 'section' || target.kind === 'class') {
+        void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      }
       setToast({ kind: 'success', text: `Deleted "${target.label}".` });
     },
     onError: (e) => {
@@ -337,12 +341,12 @@ export default function AcademicsScreen() {
         hideAction={!canManage}
       />
 
-      <View className="mb-4 flex-row rounded-xl bg-slate-200 p-1">
+      <View className="mb-3 flex-row rounded-xl bg-slate-200 p-1">
         {(['sessions', 'classes', 'subjects', 'holidays'] as const).map((t) => (
           <TouchableOpacity
             key={t}
             onPress={() => { setToast(null); setTab(t); }}
-            className={`flex-1 items-center rounded-lg py-2 ${tab === t ? 'bg-white' : 'bg-transparent'}`}
+            className={`flex-1 items-center rounded-lg py-1.5 ${tab === t ? 'bg-white' : 'bg-transparent'}`}
             style={tab === t ? { elevation: 1 } : undefined}
           >
             <Text className={`text-[11px] font-bold capitalize ${tab === t ? 'text-indigo-700' : 'text-slate-600'}`}>{t}</Text>
@@ -355,7 +359,7 @@ export default function AcademicsScreen() {
           <EmptyState title="No academic sessions" actionLabel={canManage ? 'New Session' : undefined} onAction={() => openCreate('session')} />
         ) : (
           (sessionsQ.data ?? []).map((s) => (
-            <Card key={s.id} className="mb-3">
+            <Card key={s.id} className="mb-2.5 p-3">
               <View className="flex-row items-center justify-between">
                 <View className="flex-1 pr-2">
                   <Text className="text-sm font-bold text-slate-900">{s.name}</Text>
@@ -364,13 +368,13 @@ export default function AcademicsScreen() {
                 {s.is_active ? (
                   <Badge label="Active" tone="success" />
                 ) : canManage ? (
-                  <Button label="Set Active" variant="secondary" onPress={() => activateSessionMut.mutate(s.id)} loading={activateSessionMut.isPending} />
+                  <Button label="Set Active" variant="secondary" size="sm" onPress={() => activateSessionMut.mutate(s.id)} loading={activateSessionMut.isPending} />
                 ) : (
                   <Badge label="Archived" tone="neutral" />
                 )}
               </View>
               {canManage ? (
-                <View className="mt-3 flex-row justify-end border-t border-slate-100 pt-2.5">
+                <View className="mt-2 flex-row justify-end border-t border-slate-100 pt-2">
                   <RowActions
                     onEdit={() => editSession(s)}
                     onDelete={!s.is_active ? () => setDeleteTarget({ kind: 'session', id: s.id, label: s.name }) : undefined}
@@ -389,9 +393,9 @@ export default function AcademicsScreen() {
           (classesQ.data ?? []).map((c) => {
             const clsSections = (sectionsQ.data ?? []).filter((s) => s.class_id === c.id);
             return (
-              <Card key={c.id} className="mb-3">
+              <Card key={c.id} className="mb-2.5 p-3">
                 <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center gap-2">
+                  <View className="flex-row items-center gap-1.5">
                     <Text className="text-sm font-bold text-slate-900">{c.name}</Text>
                     <Badge label={c.code ?? `#${c.sort_order}`} tone="brand" />
                   </View>
@@ -403,14 +407,44 @@ export default function AcademicsScreen() {
                     />
                   ) : null}
                 </View>
-                <View className="mt-2.5 flex-row flex-wrap gap-1.5">
+                <View className="mt-2 gap-1.5">
                   {clsSections.length === 0 ? (
-                    <Text className="text-xs text-slate-400">No sections yet</Text>
+                    <Text className="text-[11px] text-slate-400">No sections yet</Text>
                   ) : (
                     clsSections.map((sec) => (
-                      <TouchableOpacity key={sec.id} disabled={!canManage} onPress={() => editSection(sec)}>
-                        <Badge label={`Sec ${sec.name}${sec.room_number ? ` · ${sec.room_number}` : ''}${canManage ? ' ✎' : ''}`} tone="info" />
-                      </TouchableOpacity>
+                      <View
+                        key={sec.id}
+                        className="flex-row items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1.5"
+                      >
+                        <TouchableOpacity
+                          className="flex-1 pr-2"
+                          disabled={!canManage}
+                          onPress={() => editSection(sec)}
+                        >
+                          <Text className="text-xs font-bold text-slate-800">Section {sec.name}</Text>
+                          <Text className="text-[10.5px] text-slate-500">
+                            {[
+                              sec.room_number ? `Room ${sec.room_number}` : null,
+                              sec.capacity ? `Cap ${sec.capacity}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || 'No room assigned'}
+                          </Text>
+                        </TouchableOpacity>
+                        {canManage ? (
+                          <RowActions
+                            compact
+                            onEdit={() => editSection(sec)}
+                            onDelete={() =>
+                              setDeleteTarget({
+                                kind: 'section',
+                                id: sec.id,
+                                label: `${c.name} - Section ${sec.name}`,
+                              })
+                            }
+                          />
+                        ) : null}
+                      </View>
                     ))
                   )}
                 </View>
@@ -425,7 +459,7 @@ export default function AcademicsScreen() {
           <EmptyState title="No subjects added" actionLabel={canManage ? 'New Subject' : undefined} onAction={() => openCreate('subject')} />
         ) : (
           (subjectsQ.data ?? []).map((sub) => (
-            <Card key={sub.id} className="mb-2.5 flex-row items-center justify-between">
+            <Card key={sub.id} className="mb-2 flex-row items-center justify-between p-3">
               <View className="flex-1 pr-2">
                 <Text className="text-sm font-bold text-slate-900">{sub.name}</Text>
                 <Text className="text-xs text-slate-500">Code: {sub.code}</Text>
@@ -506,11 +540,17 @@ export default function AcademicsScreen() {
               <Button
                 label="Delete"
                 variant="danger"
-                onPress={() => setDeleteTarget({ kind: 'section', id: editingId, label: `Section ${secName}` })}
+                size="sm"
+                onPress={() => {
+                  const target = { kind: 'section' as const, id: editingId, label: `Section ${secName}` };
+                  setDrawer('none');
+                  setTimeout(() => setDeleteTarget(target), 120);
+                }}
               />
             ) : null}
             <Button
               label={editingId ? 'Save Section' : 'Create Section'}
+              size="sm"
               className="flex-1"
               onPress={() => saveSectionMut.mutate()}
               loading={saveSectionMut.isPending}

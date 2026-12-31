@@ -41,6 +41,12 @@ export const SHARED_HEADER_META: Record<string, ModuleHeaderMeta> = {
     icon: 'building',
     hideSettings: true,
   },
+  'school-settings': {
+    title: 'School Settings',
+    subtitle: 'School information & configuration',
+    icon: 'building',
+    hideSettings: true,
+  },
   admissions: {
     title: 'Admissions & Enquiries',
     subtitle: 'Track leads, applications & enrollments',

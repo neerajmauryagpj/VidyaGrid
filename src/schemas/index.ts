@@ -18,6 +18,32 @@ export const forgotPasswordSchema = z.object({
   email: z.string().trim().email('Enter a valid email address'),
 });
 
+export const schoolInfoSchema = z.object({
+  name: z.string().trim().min(2, 'School name is required'),
+  code: z.string().trim().optional(),
+  affiliation_number: z.string().trim().optional(),
+  phone: z.string().trim().optional(),
+  email: z.string().trim().email('Enter a valid school email').optional().or(z.literal('')),
+  website: z.string().trim().optional(),
+  address: z.string().trim().optional(),
+  city: z.string().trim().optional(),
+  state: z.string().trim().optional(),
+  postal_code: z.string().trim().optional(),
+  timezone: z.string().trim().min(2, 'Select a timezone'),
+  currency: z.string().trim().min(3, 'Select a currency').max(5),
+  default_locale: z.enum(['en', 'hi']),
+});
+
+export const resetPasswordSchema = z
+  .object({
+    password: z.string().min(6, 'Password must be at least 6 characters'),
+    confirmPassword: z.string().min(6, 'Please confirm your new password'),
+  })
+  .refine((val) => val.password === val.confirmPassword, {
+    message: 'Passwords do not match',
+    path: ['confirmPassword'],
+  });
+
 export const enquirySchema = z.object({
   student_name: z.string().trim().min(2, 'Student name is required'),
   guardian_name: z.string().trim().min(2, 'Guardian name is required'),

@@ -26,8 +26,10 @@ import { PersonAvatar, PersonSelectField, type PersonOption } from '@/components
 import { SelectDropdown, type DropdownOption } from '@/components/SelectDropdown';
 import { useAppToast } from '@/hooks/useAppToast';
 import { StaffAttendanceTab } from '@/components/StaffAttendanceTab';
+import { DepartmentsDesignationsTab } from '@/components/DepartmentsDesignationsTab';
+import { ScrollableTabBar } from '@/components/ScrollableTabBar';
 
-type StaffTab = 'directory' | 'attendance' | 'leaves' | 'assignments' | 'payroll';
+type StaffTab = 'directory' | 'attendance' | 'leaves' | 'assignments' | 'payroll' | 'setup';
 type ToastState = { kind: 'success' | 'error'; message: string } | null;
 
 const PAGE_SIZE = 15;
@@ -37,6 +39,7 @@ export default function StaffScreen() {
   const qc = useQueryClient();
   const schoolId = profile?.school_id ?? '';
   const canManage = hasPermission(PERMISSIONS.STAFF_MANAGE);
+  const canManageSettings = hasPermission(PERMISSIONS.SETTINGS_MANAGE);
   const canPayroll = hasPermission(PERMISSIONS.PAYROLL_VIEW);
   const canManagePayroll = hasPermission(PERMISSIONS.PAYROLL_MANAGE) || canManage;
 
@@ -45,6 +48,7 @@ export default function StaffScreen() {
     params.tab === 'attendance' ||
     params.tab === 'leaves' ||
     params.tab === 'assignments' ||
+    params.tab === 'setup' ||
     (params.tab === 'payroll' && canPayroll)
       ? params.tab
       : 'directory';
@@ -657,12 +661,14 @@ export default function StaffScreen() {
         { key: 'leaves', label: 'Leaves' },
         { key: 'assignments', label: 'Assignments' },
         { key: 'payroll', label: 'Payroll' },
+        { key: 'setup', label: 'HR Setup' },
       ]
     : [
         { key: 'directory', label: 'Directory' },
         { key: 'attendance', label: 'Attendance' },
         { key: 'leaves', label: 'Leaves' },
         { key: 'assignments', label: 'Assignments' },
+        { key: 'setup', label: 'HR Setup' },
       ];
 
   const renderSearch = (value: string, onChange: (v: string) => void, placeholder: string) => (
@@ -685,29 +691,8 @@ export default function StaffScreen() {
 
   return (
     <Screen edges={['bottom', 'left', 'right']}>
-      {/* Top Segmented Tabs (scrollable so all 5 tabs stay crisp on narrow phones) */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        className="mb-4 flex-grow-0 rounded-xl bg-slate-200 p-1"
-        contentContainerStyle={{ flexGrow: 1, flexDirection: 'row', gap: 2 }}
-      >
-        {tabs.map((t) => {
-          const active = tab === t.key;
-          return (
-            <TouchableOpacity
-              key={t.key}
-              onPress={() => setTab(t.key)}
-              className={`min-w-[78px] flex-1 items-center rounded-lg px-3 py-2.5 ${active ? 'bg-white' : 'bg-transparent'}`}
-              style={active ? { elevation: 1 } : undefined}
-            >
-              <Text className={`text-[11px] font-bold ${active ? 'text-indigo-700' : 'text-slate-600'}`} numberOfLines={1}>
-                {t.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+      {/* Top Segmented Tabs with automatic left/right overflow arrows */}
+      <ScrollableTabBar tabs={tabs} activeKey={tab} onSelect={setTab} />
 
       {/* STAFF ATTENDANCE TAB */}
       {tab === 'attendance' ? (
@@ -716,6 +701,15 @@ export default function StaffScreen() {
           schoolId={schoolId}
           profileId={profile?.id}
           canManage={canManage}
+        />
+      ) : null}
+
+      {/* DEPARTMENTS & DESIGNATIONS TAB */}
+      {tab === 'setup' ? (
+        <DepartmentsDesignationsTab
+          schoolId={schoolId}
+          staffList={staffQ.data ?? []}
+          canManage={canManageSettings}
         />
       ) : null}
 
