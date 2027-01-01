@@ -3,6 +3,7 @@ import { Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarDays,
+  CalendarOff,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -23,6 +24,7 @@ import { offlineAttendanceQueue, type AttendanceDraft } from '@/features/attenda
 import { PERMISSIONS } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
 import { formatDate, getErrorMessage, titleCaseStatus, todayIsoDate } from '@/utils/format';
+import { getMonthWorkingDays, toIsoWeekday } from '@/utils/attendanceStats';
 import type { AttendanceStatus } from '@/types/database';
 import {
   Badge,
@@ -56,7 +58,7 @@ const STATUS_META: Record<
   half_day: { short: 'HD', label: 'Half Day', bg: '#E0F2FE', border: '#0284C7', text: '#0369A1' },
   leave: { short: 'LV', label: 'Leave', bg: '#EFF4FF', border: '#002776', text: '#001F5E' },
 };
-const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const PAGE_SIZE = 20;
 
@@ -181,6 +183,33 @@ export default function AttendanceScreen() {
     refetchOnMount: 'always',
   });
 
+  const holidaysQ = useQuery({
+    queryKey: ['holidays'],
+    queryFn: () => schoolService.getHolidays(),
+  });
+
+  const selectedDateStatus = useMemo(() => {
+    const holiday = (holidaysQ.data ?? []).find((h) => h.holiday_date === date) ?? null;
+    const parts = date.split('-').map(Number);
+    const dObj = parts.length === 3 ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date();
+    const isOffDay = toIsoWeekday(dObj.getDay()) === 7; // Sunday weekly off
+    return {
+      holiday,
+      isOffDay,
+      isBlocked: Boolean(holiday) || isOffDay,
+    };
+  }, [date, holidaysQ.data]);
+
+  const monthStats = useMemo(
+    () =>
+      getMonthWorkingDays({
+        year,
+        month,
+        holidays: holidaysQ.data ?? [],
+      }),
+    [year, month, holidaysQ.data]
+  );
+
   const studentCalQ = useQuery({
     queryKey: ['student-monthly-dates', calendarStudent?.student_id ?? '', year, month],
     queryFn: () => attendanceService.getStudentMonthlyDates(calendarStudent!.student_id, year, month),
@@ -198,12 +227,12 @@ export default function AttendanceScreen() {
 
   const calendarCells = useMemo(() => {
     const daysInMonth = new Date(year, month, 0).getDate();
-    const firstWeekday = new Date(year, month - 1, 1).getDay();
+    const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7; // 0=Mon..6=Sun
     const cells: Array<{ key: string; day: number | null; iso?: string; isSunday?: boolean }> = [];
     for (let i = 0; i < firstWeekday; i++) cells.push({ key: `pad-${i}`, day: null });
     for (let d = 1; d <= daysInMonth; d++) {
       const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      cells.push({ key: iso, day: d, iso, isSunday: (firstWeekday + d - 1) % 7 === 0 });
+      cells.push({ key: iso, day: d, iso, isSunday: (firstWeekday + d - 1) % 7 === 6 });
     }
     while (cells.length % 7 !== 0) cells.push({ key: `tail-${cells.length}`, day: null });
     return cells;
@@ -289,6 +318,15 @@ export default function AttendanceScreen() {
   };
 
   const handleMarkAllPresent = () => {
+    if (selectedDateStatus.isBlocked) {
+      setToast({
+        kind: 'error',
+        message: selectedDateStatus.holiday
+          ? `Cannot mark attendance on holiday: ${selectedDateStatus.holiday.title}.`
+          : 'Cannot mark attendance on a weekly off day (Sunday).',
+      });
+      return;
+    }
     const next: Record<string, AttendanceStatus> = { ...marksMap };
     for (const enr of rosterQ.data ?? []) {
       next[enr.id] = 'present';
@@ -299,6 +337,13 @@ export default function AttendanceScreen() {
 
   const saveDraftAndSyncMut = useMutation({
     mutationFn: async () => {
+      if (selectedDateStatus.isBlocked) {
+        throw new Error(
+          selectedDateStatus.holiday
+            ? `Cannot mark attendance on holiday: ${selectedDateStatus.holiday.title}.`
+            : 'Cannot mark attendance on a weekly off day (Sunday).'
+        );
+      }
       if (!activeSession || !activeClass || !rosterQ.data?.length) {
         throw new Error('Select a class with enrolled students first.');
       }
@@ -493,6 +538,56 @@ export default function AttendanceScreen() {
 
           <DatePickerField label="Attendance Date" value={date} onChange={setDate} maximumDate={new Date()} />
 
+          {selectedDateStatus.isBlocked ? (
+            <Card
+              className={`mb-3 flex-row items-center gap-2.5 border p-3 ${
+                selectedDateStatus.holiday
+                  ? 'border-purple-200 bg-purple-50'
+                  : 'border-slate-300 bg-slate-100'
+              }`}
+            >
+              <View
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
+                  backgroundColor: selectedDateStatus.holiday ? '#EDE9FE' : '#E2E8F0',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <CalendarOff
+                  size={17}
+                  color={selectedDateStatus.holiday ? '#6D28D9' : '#475569'}
+                />
+              </View>
+              <View className="flex-1">
+                <View className="flex-row items-center gap-1.5">
+                  <Text
+                    className={`text-xs font-extrabold ${
+                      selectedDateStatus.holiday ? 'text-purple-900' : 'text-slate-800'
+                    }`}
+                  >
+                    {selectedDateStatus.holiday
+                      ? `Holiday: ${selectedDateStatus.holiday.title}`
+                      : 'Weekly Off Day (Sunday)'}
+                  </Text>
+                  <Badge
+                    label={selectedDateStatus.holiday ? 'HOL' : 'OFF'}
+                    tone={selectedDateStatus.holiday ? 'brand' : 'neutral'}
+                  />
+                </View>
+                <Text
+                  className={`mt-0.5 text-[11px] ${
+                    selectedDateStatus.holiday ? 'text-purple-700' : 'text-slate-600'
+                  }`}
+                >
+                  Attendance marking is disabled for this date. Select a working day to mark attendance.
+                </Text>
+              </View>
+            </Card>
+          ) : null}
+
           {sessionsQ.error ? (
             <ErrorState message={getErrorMessage(sessionsQ.error)} onRetry={() => void sessionsQ.refetch()} />
           ) : classesQ.error ? (
@@ -548,13 +643,15 @@ export default function AttendanceScreen() {
                 label="Mark All Present"
                 variant="secondary"
                 size="sm"
+                disabled={selectedDateStatus.isBlocked}
                 onPress={handleMarkAllPresent}
-                icon={<CheckCircle2 size={14} color="#047857" />}
+                icon={<CheckCircle2 size={14} color={selectedDateStatus.isBlocked ? '#94A3B8' : '#047857'} />}
                 className="flex-1"
               />
               <Button
                 label="Submit"
                 size="sm"
+                disabled={selectedDateStatus.isBlocked}
                 onPress={() => saveDraftAndSyncMut.mutate()}
                 loading={saveDraftAndSyncMut.isPending}
                 icon={<CloudUpload size={14} color="#FFFFFF" />}
@@ -591,12 +688,13 @@ export default function AttendanceScreen() {
                         Roll #{enr.roll_number ?? '—'}
                       </Text>
                     </View>
-                    <View className="flex-row flex-wrap gap-1.5">
+                    <View className="flex-row flex-wrap gap-1.5" style={{ opacity: selectedDateStatus.isBlocked ? 0.5 : 1 }}>
                       {STATUS_OPTIONS.map((st) => {
                         const picked = current === st;
                         return (
                           <TouchableOpacity
                             key={st}
+                            disabled={selectedDateStatus.isBlocked}
                             onPress={() => setMarksMap((m) => ({ ...m, [enr.id]: st }))}
                             className={`rounded-lg border px-2.5 py-1 ${
                               picked ? 'border-indigo-700 bg-indigo-50' : 'border-slate-200 bg-white'
@@ -954,7 +1052,7 @@ export default function AttendanceScreen() {
                     <View key={wd} style={{ flex: 1, alignItems: 'center' }}>
                       <Text
                         className={`text-[10px] font-bold uppercase ${
-                          idx === 0 ? 'text-red-500' : 'text-slate-500'
+                          idx === 6 ? 'text-red-500' : 'text-slate-500'
                         }`}
                       >
                         {wd}
@@ -972,6 +1070,7 @@ export default function AttendanceScreen() {
                         }
                         const rec = studentCalMap.get(cell.iso);
                         const meta = rec ? STATUS_META[rec.status] : null;
+                        const isHoliday = Boolean(cell.iso && monthStats.holidayMap.has(cell.iso));
                         const isSelected = selectedCalDate === cell.iso;
                         const isToday = cell.iso === todayIsoDate();
 
@@ -990,10 +1089,18 @@ export default function AttendanceScreen() {
                                 ? '#002776'
                                 : meta
                                 ? meta.border
+                                : isHoliday
+                                ? '#C4B5FD'
                                 : isToday
-                                ? '#6366F1'
+                                ? '#3F78E8'
                                 : '#E2E8F0',
-                              backgroundColor: meta ? meta.bg : cell.isSunday ? '#F8FAFC' : '#FFFFFF',
+                              backgroundColor: meta
+                                ? meta.bg
+                                : isHoliday
+                                ? '#F5F3FF'
+                                : cell.isSunday
+                                ? '#F1F5F9'
+                                : '#FFFFFF',
                               alignItems: 'center',
                               justifyContent: 'center',
                             }}
@@ -1002,7 +1109,13 @@ export default function AttendanceScreen() {
                               style={{
                                 fontSize: 12,
                                 fontWeight: '700',
-                                color: meta ? meta.text : cell.isSunday ? '#94A3B8' : '#334155',
+                                color: meta
+                                  ? meta.text
+                                  : isHoliday
+                                  ? '#6D28D9'
+                                  : cell.isSunday
+                                  ? '#94A3B8'
+                                  : '#334155',
                               }}
                             >
                               {cell.day}
@@ -1010,6 +1123,14 @@ export default function AttendanceScreen() {
                             {meta ? (
                               <Text style={{ fontSize: 8, fontWeight: '800', color: meta.text, marginTop: 1 }}>
                                 {meta.short}
+                              </Text>
+                            ) : isHoliday ? (
+                              <Text style={{ fontSize: 8, fontWeight: '800', color: '#6D28D9', marginTop: 1 }}>
+                                HOL
+                              </Text>
+                            ) : cell.isSunday ? (
+                              <Text style={{ fontSize: 8, fontWeight: '600', color: '#94A3B8', marginTop: 1 }}>
+                                OFF
                               </Text>
                             ) : null}
                           </TouchableOpacity>
@@ -1029,6 +1150,16 @@ export default function AttendanceScreen() {
                         <Text className="mt-0.5 text-[11px] text-slate-600">
                           {selectedStudentCalRec
                             ? selectedStudentCalRec.remarks || 'Recorded attendance entry.'
+                            : monthStats.holidayMap.has(selectedCalDate)
+                            ? `School holiday: ${monthStats.holidayMap.get(selectedCalDate)}`
+                            : toIsoWeekday(
+                                new Date(
+                                  Number(selectedCalDate.slice(0, 4)),
+                                  Number(selectedCalDate.slice(5, 7)) - 1,
+                                  Number(selectedCalDate.slice(8, 10))
+                                ).getDay()
+                              ) === 7
+                            ? 'Weekly off day (Sunday).'
                             : 'No attendance recorded on this date.'}
                         </Text>
                       </View>
@@ -1037,6 +1168,16 @@ export default function AttendanceScreen() {
                           label={titleCaseStatus(selectedStudentCalRec.status)}
                           tone={statusTone(selectedStudentCalRec.status)}
                         />
+                      ) : monthStats.holidayMap.has(selectedCalDate) ? (
+                        <Badge label="Holiday" tone="brand" />
+                      ) : toIsoWeekday(
+                          new Date(
+                            Number(selectedCalDate.slice(0, 4)),
+                            Number(selectedCalDate.slice(5, 7)) - 1,
+                            Number(selectedCalDate.slice(8, 10))
+                          ).getDay()
+                        ) === 7 ? (
+                        <Badge label="OFF" tone="neutral" />
                       ) : (
                         <Badge label="Unmarked" tone="neutral" />
                       )}

@@ -178,14 +178,24 @@ export function Screen({
 // -----------------------------------------------------------------------------
 // Card (backed by HeroUI Native Card)
 // -----------------------------------------------------------------------------
+const CARD_ELEVATION = {
+  shadowColor: '#002776',
+  shadowOpacity: 0.05,
+  shadowRadius: 10,
+  shadowOffset: { width: 0, height: 3 },
+  elevation: 2,
+} as const;
+
 export function Card({
   children,
   className = '',
+  style,
   ...props
 }: ViewProps & { children: React.ReactNode; className?: string }) {
   return (
     <HeroCard
-      className={`rounded-2xl border border-slate-200/80 bg-surface p-4 ${className}`}
+      className={`rounded-2xl border border-slate-200/75 bg-surface p-3.5 ${className}`}
+      style={[CARD_ELEVATION, style]}
       {...props}
     >
       {children}
@@ -393,10 +403,27 @@ export function SectionHeader({
   right?: React.ReactNode;
 }) {
   return (
-    <View className="mb-3 mt-2 flex-row items-end justify-between">
-      <View className="flex-1 pr-2">
-        <Text className="text-base font-bold text-slate-900">{title}</Text>
-        {subtitle ? <Text className="mt-0.5 text-xs text-slate-500">{subtitle}</Text> : null}
+    <View className="mb-2.5 mt-2.5 flex-row items-center justify-between">
+      <View className="flex-1 flex-row items-center pr-2">
+        <View
+          style={{
+            width: 3.5,
+            height: 16,
+            borderRadius: 2,
+            backgroundColor: THEME_COLORS.primary,
+            marginRight: 8,
+          }}
+        />
+        <View className="min-w-0 flex-1">
+          <Text className="text-[14px] font-extrabold tracking-tight text-slate-900" numberOfLines={1}>
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text className="text-[11px] font-medium text-slate-500" numberOfLines={1}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
       </View>
       {right}
     </View>
@@ -422,39 +449,55 @@ export function StatCard({
   onPress?: () => void;
 }) {
   const inner = (
-    <HeroCard className="rounded-2xl border border-slate-200/80 bg-surface p-3.5">
-      <View className="flex-row items-center justify-between">
-        <Text className="flex-1 text-xs font-medium text-slate-500" numberOfLines={1}>
+    <HeroCard
+      className="rounded-2xl border border-slate-200/75 bg-surface p-3.5"
+      style={[CARD_ELEVATION, { minHeight: 96, justifyContent: 'space-between' }]}
+    >
+      <View className="flex-row items-start justify-between gap-2">
+        <Text
+          className="flex-1 text-[11px] font-semibold leading-[14px] text-slate-500"
+          numberOfLines={2}
+        >
           {label}
         </Text>
         {icon ? (
           <View
             className="h-8 w-8 items-center justify-center rounded-xl"
-            style={{ backgroundColor: `${accentColor}15` }}
+            style={{
+              backgroundColor: `${accentColor}14`,
+              borderWidth: 1,
+              borderColor: `${accentColor}22`,
+            }}
           >
             {icon}
           </View>
         ) : null}
       </View>
-      <Text className="mt-2 text-2xl font-bold text-slate-900" numberOfLines={1}>
-        {value}
-      </Text>
-      {hint ? (
-        <Text className="mt-0.5 text-xs text-slate-500" numberOfLines={1}>
-          {hint}
+      <View className="mt-2">
+        <Text className="text-[22px] font-extrabold tracking-tight text-slate-900" numberOfLines={1}>
+          {value}
         </Text>
-      ) : null}
+        {hint ? (
+          <Text
+            className="mt-0.5 text-[10.5px] font-semibold"
+            style={{ color: onPress ? accentColor : '#64748B' }}
+            numberOfLines={1}
+          >
+            {hint}
+          </Text>
+        ) : null}
+      </View>
     </HeroCard>
   );
 
   if (onPress) {
     return (
-      <PressableFeedback onPress={onPress} className="mb-3 w-[48.5%] rounded-2xl">
+      <PressableFeedback onPress={onPress} className="mb-2.5 w-[48.5%] rounded-2xl">
         {inner}
       </PressableFeedback>
     );
   }
-  return <View className="mb-3 w-[48.5%]">{inner}</View>;
+  return <View className="mb-2.5 w-[48.5%]">{inner}</View>;
 }
 
 // -----------------------------------------------------------------------------
@@ -653,22 +696,31 @@ export function ModuleTile({
   color?: string;
 }) {
   return (
-    <TouchableOpacity onPress={onPress} activeOpacity={0.78} className="mb-3 w-[48.5%]">
-      <HeroCard className="rounded-2xl border border-slate-200/80 bg-surface p-3.5">
+    <TouchableOpacity onPress={onPress} activeOpacity={0.78} className="mb-2.5 w-[48.5%]">
+      <HeroCard
+        className="flex-row items-center rounded-2xl border border-slate-200/75 bg-surface px-3 py-3"
+        style={[CARD_ELEVATION, { minHeight: 62 }]}
+      >
         <View
-          className="mb-2.5 h-10 w-10 items-center justify-center rounded-xl"
-          style={{ backgroundColor: `${color}15` }}
+          className="h-9 w-9 items-center justify-center rounded-xl"
+          style={{
+            backgroundColor: `${color}14`,
+            borderWidth: 1,
+            borderColor: `${color}22`,
+          }}
         >
           {icon}
         </View>
-        <Text className="text-sm font-semibold text-slate-900" numberOfLines={1}>
-          {label}
-        </Text>
-        {subtitle ? (
-          <Text className="mt-0.5 text-xs text-slate-500" numberOfLines={1}>
-            {subtitle}
+        <View className="ml-2.5 min-w-0 flex-1">
+          <Text className="text-[12.5px] font-bold tracking-tight text-slate-900" numberOfLines={1}>
+            {label}
           </Text>
-        ) : null}
+          {subtitle ? (
+            <Text className="mt-0.5 text-[10.5px] font-medium text-slate-500" numberOfLines={1}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
       </HeroCard>
     </TouchableOpacity>
   );

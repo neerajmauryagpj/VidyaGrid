@@ -79,7 +79,7 @@ function getMonthBounds(isoDate: string): {
   const y = Number(yStr) || new Date().getFullYear();
   const m = Number(mStr) || new Date().getMonth() + 1;
   const daysInMonth = new Date(y, m, 0).getDate();
-  const firstWeekday = new Date(y, m - 1, 1).getDay(); // 0 = Sun
+  const firstWeekday = (new Date(y, m - 1, 1).getDay() + 6) % 7; // 0 = Mon..6 = Sun
   const start = `${y}-${String(m).padStart(2, '0')}-01`;
   const end = `${y}-${String(m).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
   const label = new Date(y, m - 1, 15).toLocaleDateString('en-IN', {
@@ -89,7 +89,7 @@ function getMonthBounds(isoDate: string): {
   return { year: y, month: m, daysInMonth, firstWeekday, start, end, label };
 }
 
-const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function StaffAttendanceTab({
   staffList,
@@ -509,7 +509,7 @@ export function StaffAttendanceTab({
     for (let d = 1; d <= monthBounds.daysInMonth; d++) {
       const iso = `${monthBounds.year}-${String(monthBounds.month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const weekday = (monthBounds.firstWeekday + d - 1) % 7;
-      cells.push({ key: iso, day: d, iso, isSunday: weekday === 0 });
+      cells.push({ key: iso, day: d, iso, isSunday: weekday === 6 });
     }
     while (cells.length % 7 !== 0) {
       cells.push({ key: `tail-${cells.length}`, day: null });
@@ -1132,7 +1132,7 @@ export function StaffAttendanceTab({
                 <View key={wd} style={{ flex: 1, alignItems: 'center' }}>
                   <Text
                     className={`text-[10px] font-bold uppercase ${
-                      idx === 0 ? 'text-red-500' : 'text-slate-500'
+                      idx === 6 ? 'text-red-500' : 'text-slate-500'
                     }`}
                   >
                     {wd}

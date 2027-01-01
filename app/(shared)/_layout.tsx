@@ -46,6 +46,7 @@ export default function SharedModulesLayout() {
         <Stack.Screen name="students" />
         <Stack.Screen name="staff" />
         <Stack.Screen name="attendance" />
+        <Stack.Screen name="my-attendance" />
         <Stack.Screen name="timetable" />
         <Stack.Screen name="fees" />
         <Stack.Screen name="exams" />

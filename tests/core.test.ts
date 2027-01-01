@@ -9,6 +9,7 @@ import {
   NETWORK_ERROR_MESSAGE,
   titleCaseStatus,
 } from '../src/utils/format';
+import { calculateAttendancePercentage, getMonthWorkingDays } from '../src/utils/attendanceStats';
 import { loginSchema, leaveApplicationSchema, collectFeeSchema, otpVerifySchema, resetPasswordSchema } from '../src/schemas';
 
 test('RBAC: explicit user DENY always overrides role ALLOW and even super_admin', () => {
@@ -113,5 +114,33 @@ test('Error formatting: hides backend network errors behind friendly internet me
   assert.match(
     getErrorMessage('duplicate key value violates unique constraint "uq_timetable_period"'),
     /already scheduled/i
+  );
+});
+
+test('Attendance stats: calculates working days excluding non-working days and holidays', () => {
+  // Jan 2027 has 31 days and 5 Sundays (3, 10, 17, 24, 31) => 26 Mon-Sat days.
+  // Adding 1 holiday on Tue Jan 26 (Republic Day) => 25 working days.
+  const stats = getMonthWorkingDays({
+    year: 2027,
+    month: 1,
+    workingDays: [1, 2, 3, 4, 5, 6],
+    holidays: [
+      { holiday_date: '2027-01-26', title: 'Republic Day' },
+      // Holiday falling on a Sunday should not double-subtract
+      { holiday_date: '2027-01-10', title: 'Sunday Event' },
+    ],
+  });
+  assert.equal(stats.holidayCount, 1);
+  assert.equal(stats.totalWorkingDays, 25);
+
+  // 3 Present out of 25 working days = 12% (not 100%)
+  assert.equal(
+    calculateAttendancePercentage({ present: 3, absent: 0, leave: 0, workingDays: stats.totalWorkingDays }),
+    12
+  );
+  // 23 Present, 2 Absent out of 25 working days = 92%
+  assert.equal(
+    calculateAttendancePercentage({ present: 23, absent: 2, leave: 0, workingDays: stats.totalWorkingDays }),
+    92
   );
 });

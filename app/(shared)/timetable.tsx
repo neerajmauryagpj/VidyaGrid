@@ -458,7 +458,7 @@ export default function TimetableScreen() {
   return (
     <Screen edges={['bottom', 'left', 'right']}>
       {/* Tabs */}
-      <View className="mb-4 flex-row rounded-xl bg-slate-200 p-1">
+      <View className="mb-2.5 flex-row rounded-xl bg-slate-200 p-1">
         {([
           { key: 'my', label: 'My Timetable' },
           { key: 'schedule', label: 'Class Schedule' },
@@ -469,7 +469,7 @@ export default function TimetableScreen() {
             <TouchableOpacity
               key={t.key}
               onPress={() => setTab(t.key)}
-              className={`flex-1 items-center rounded-lg py-2.5 ${active ? 'bg-white' : 'bg-transparent'}`}
+              className={`flex-1 items-center rounded-lg py-1.5 ${active ? 'bg-white' : 'bg-transparent'}`}
               style={active ? { elevation: 1 } : undefined}
             >
               <Text className={`text-[11px] font-bold ${active ? 'text-indigo-700' : 'text-slate-600'}`} numberOfLines={1}>
@@ -485,23 +485,42 @@ export default function TimetableScreen() {
         <>
           <ModuleTopBar
             title="My Timetable"
-            subtitle={myTtQ.data ? `${myTtQ.data.title} · ${DAYS_OF_WEEK[day]}` : DAYS_OF_WEEK[day]}
+            subtitle={DAYS_OF_WEEK[day]}
             hideAction
           />
 
+          {myTtQ.data && myTtQ.data.kind !== 'unlinked' ? (
+            <View className="mb-2 flex-row items-center justify-between px-1">
+              <Text className="flex-1 pr-2 text-xs text-slate-600" numberOfLines={1}>
+                <Text className="font-extrabold text-indigo-700">{myTtQ.data.title}</Text>
+                {myTtQ.data.subtitle ? ` · ${myTtQ.data.subtitle}` : ''}
+              </Text>
+              <Badge
+                label={
+                  myTtQ.data.kind === 'teacher'
+                    ? 'Teacher'
+                    : myTtQ.data.kind === 'parent'
+                    ? 'Child'
+                    : 'Student'
+                }
+                tone="brand"
+              />
+            </View>
+          ) : null}
+
           {/* Full-width Day Selector */}
-          <View className="mb-3 flex-row gap-1.5">
+          <View className="mb-2.5 flex-row gap-1">
             {[1, 2, 3, 4, 5, 6].map((d) => {
               const active = day === d;
               return (
                 <TouchableOpacity
                   key={d}
                   onPress={() => setDay(d)}
-                  className={`flex-1 items-center rounded-xl border py-2 ${
+                  className={`flex-1 items-center rounded-lg border py-1.5 ${
                     active ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'
                   }`}
                 >
-                  <Text className={`text-xs font-bold ${active ? 'text-white' : 'text-slate-700'}`}>
+                  <Text className={`text-[11px] font-bold ${active ? 'text-white' : 'text-slate-700'}`}>
                     {DAYS_OF_WEEK[d].slice(0, 3)}
                   </Text>
                 </TouchableOpacity>
@@ -510,18 +529,18 @@ export default function TimetableScreen() {
           </View>
 
           {myTtQ.data?.children && myTtQ.data.children.length > 1 ? (
-            <View className="mb-3 flex-row flex-wrap gap-1.5">
+            <View className="mb-2 flex-row flex-wrap gap-1.5">
               {myTtQ.data.children.map((ch) => {
                 const active = (myTtQ.data?.selectedChildId ?? '') === ch.id;
                 return (
                   <TouchableOpacity
                     key={ch.id}
                     onPress={() => setSelectedChildId(ch.id)}
-                    className={`rounded-full border px-3 py-1.5 ${
+                    className={`rounded-full border px-2.5 py-1 ${
                       active ? 'border-indigo-700 bg-indigo-700' : 'border-slate-300 bg-white'
                     }`}
                   >
-                    <Text className={`text-xs font-semibold ${active ? 'text-white' : 'text-slate-700'}`}>
+                    <Text className={`text-[11px] font-semibold ${active ? 'text-white' : 'text-slate-700'}`}>
                       {ch.name}
                     </Text>
                   </TouchableOpacity>
@@ -542,67 +561,46 @@ export default function TimetableScreen() {
                 'Ask your School Admin to link your login account under Users & Permissions.'
               }
             />
+          ) : myTtQ.data.entries.length === 0 ? (
+            <EmptyState
+              title={`No periods on ${DAYS_OF_WEEK[day]}`}
+              description="Your schedule for this day is clear."
+            />
           ) : (
-            <>
-              <Card className="mb-3 flex-row items-center justify-between bg-indigo-50/70">
-                <View className="flex-1 pr-2">
-                  <Text className="text-sm font-bold text-indigo-950">{myTtQ.data.title}</Text>
-                  <Text className="mt-0.5 text-[11px] text-indigo-800">{myTtQ.data.subtitle}</Text>
-                </View>
-                <Badge
-                  label={
-                    myTtQ.data.kind === 'teacher'
-                      ? 'Teacher'
-                      : myTtQ.data.kind === 'parent'
-                      ? 'Child Schedule'
-                      : 'Student'
-                  }
-                  tone="brand"
-                />
-              </Card>
-
-              {myTtQ.data.entries.length === 0 ? (
-                <EmptyState
-                  title={`No periods on ${DAYS_OF_WEEK[day]}`}
-                  description="Your schedule for this day is clear."
-                />
-              ) : (
-                myTtQ.data.entries.map((entry) => {
-                  const isBreak = Boolean(entry.period?.is_break);
-                  return (
-                    <Card key={entry.id} className="mb-3">
-                      <View className="flex-row items-start justify-between">
-                        <View className="flex-1 pr-2">
-                          <View className="flex-row items-center gap-2">
-                            <Badge
-                              label={entry.period?.label ?? `P${entry.period?.period_number ?? '-'}`}
-                              tone={isBreak ? 'warning' : 'brand'}
-                            />
-                            {entry.period?.start_time && entry.period?.end_time ? (
-                              <Text className="text-[11px] font-semibold text-slate-500">
-                                {formatTime(entry.period.start_time)} – {formatTime(entry.period.end_time)}
-                              </Text>
-                            ) : null}
-                          </View>
-                          <Text className="mt-2 text-sm font-bold text-slate-900">
-                            {isBreak
-                              ? entry.period?.label ?? 'Break'
-                              : entry.subject?.name ?? 'Subject'}
-                            {!isBreak && entry.subject?.code ? ` (${entry.subject.code})` : ''}
+            myTtQ.data.entries.map((entry) => {
+              const isBreak = Boolean(entry.period?.is_break);
+              return (
+                <Card key={entry.id} className="mb-1.5">
+                  <View className="flex-row items-center justify-between gap-2">
+                    <View className="min-w-0 flex-1">
+                      <View className="flex-row items-center gap-2">
+                        <Badge
+                          label={entry.period?.label ?? `P${entry.period?.period_number ?? '-'}`}
+                          tone={isBreak ? 'warning' : 'brand'}
+                        />
+                        {entry.period?.start_time && entry.period?.end_time ? (
+                          <Text className="text-[11px] font-semibold text-slate-500">
+                            {formatTime(entry.period.start_time)} – {formatTime(entry.period.end_time)}
                           </Text>
-                          <Text className="mt-0.5 text-xs text-slate-500">
-                            {myTtQ.data.kind === 'teacher'
-                              ? `${entry.class_name ?? 'Class'}${entry.section_name ? ` · Sec ${entry.section_name}` : ''}`
-                              : `Teacher: ${entry.teacher_name ?? 'TBA'}`}
-                            {entry.room_number ? ` · Room ${entry.room_number}` : ''}
-                          </Text>
-                        </View>
+                        ) : null}
                       </View>
-                    </Card>
-                  );
-                })
-              )}
-            </>
+                      <Text className="mt-2 text-sm font-bold text-slate-900" numberOfLines={1}>
+                        {isBreak
+                          ? entry.period?.label ?? 'Break'
+                          : entry.subject?.name ?? 'Subject'}
+                        {!isBreak && entry.subject?.code ? ` (${entry.subject.code})` : ''}
+                      </Text>
+                      <Text className="mt-0.5 text-xs text-slate-500" numberOfLines={1}>
+                        {myTtQ.data.kind === 'teacher'
+                          ? `${entry.class_name ?? 'Class'}${entry.section_name ? ` · Sec ${entry.section_name}` : ''}`
+                          : `Teacher: ${entry.teacher_name ?? 'TBA'}`}
+                        {entry.room_number ? ` · Room ${entry.room_number}` : ''}
+                      </Text>
+                    </View>
+                  </View>
+                </Card>
+              );
+            })
           )}
         </>
       ) : null}
@@ -663,7 +661,7 @@ export default function TimetableScreen() {
             </View>
           )}
 
-          <View className="mb-4 w-full flex-row gap-1.5">
+          <View className="mb-2.5 w-full flex-row gap-1">
             {[1, 2, 3, 4, 5, 6].map((d) => {
               const active = day === d;
               return (
@@ -671,11 +669,11 @@ export default function TimetableScreen() {
                   key={d}
                   onPress={() => { setDay(d); setEntryLimit(PAGE_SIZE); }}
                   activeOpacity={0.8}
-                  className={`flex-1 items-center justify-center rounded-xl border py-2.5 ${
+                  className={`flex-1 items-center justify-center rounded-lg border py-1.5 ${
                     active ? 'border-indigo-700 bg-indigo-700' : 'border-slate-200 bg-white'
                   }`}
                 >
-                  <Text className={`text-xs font-bold ${active ? 'text-white' : 'text-slate-700'}`}>
+                  <Text className={`text-[11px] font-bold ${active ? 'text-white' : 'text-slate-700'}`}>
                     {DAYS_OF_WEEK[d].slice(0, 3)}
                   </Text>
                 </TouchableOpacity>
@@ -695,7 +693,7 @@ export default function TimetableScreen() {
           ) : (
             <>
               {entries.slice(0, entryLimit).map((entry) => (
-                <Card key={entry.id} className="mb-3">
+                <Card key={entry.id} className="mb-1.5">
                   <View className="flex-row items-center justify-between">
                     <View className="flex-1 pr-2">
                       <Text className="text-sm font-bold text-slate-900">
@@ -712,7 +710,7 @@ export default function TimetableScreen() {
                     />
                   </View>
                   {canManage ? (
-                    <View className="mt-2.5 flex-row justify-end border-t border-slate-100 pt-2">
+                    <View className="mt-2 flex-row justify-end border-t border-slate-100 pt-1.5">
                       <RowActions
                         onEdit={() => openEditEntry(entry)}
                         onDelete={() =>

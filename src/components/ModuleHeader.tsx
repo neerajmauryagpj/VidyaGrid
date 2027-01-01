@@ -67,6 +67,12 @@ export const SHARED_HEADER_META: Record<string, ModuleHeaderMeta> = {
     subtitle: 'Mark attendance & manage offline drafts',
     icon: 'attendance',
   },
+  'my-attendance': {
+    title: 'My Attendance',
+    subtitle: 'Monthly attendance calendar',
+    icon: 'attendance',
+    hideSettings: true,
+  },
   timetable: {
     title: 'Timetable',
     subtitle: 'Class schedules & period timings',
