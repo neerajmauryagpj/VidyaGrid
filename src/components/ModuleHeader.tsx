@@ -73,6 +73,12 @@ export const SHARED_HEADER_META: Record<string, ModuleHeaderMeta> = {
     icon: 'attendance',
     hideSettings: true,
   },
+  'my-leaves': {
+    title: 'My Leaves',
+    subtitle: 'Apply for leave & track status',
+    icon: 'attendance',
+    hideSettings: true,
+  },
   timetable: {
     title: 'Timetable',
     subtitle: 'Class schedules & period timings',

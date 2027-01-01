@@ -1609,6 +1609,78 @@ export const staffService = {
     if (error) throw error;
     return (data ?? []) as unknown as ApprovedLeaveOnDate[];
   },
+
+  async getMyStaffProfile(profileId: string): Promise<StaffMember | null> {
+    const { data, error } = await supabase
+      .from('staff')
+      .select('*, departments(name), designations(name)')
+      .eq('profile_id', profileId)
+      .eq('is_active', true)
+      .maybeSingle();
+    if (error) throw error;
+    return (data as StaffMember | null) ?? null;
+  },
+
+  async getMyAttendanceMonth(
+    staffId: string,
+    monthStart: string,
+    monthEnd: string
+  ): Promise<StaffAttendanceRow[]> {
+    const { data, error } = await supabase
+      .from('staff_attendance')
+      .select('id, school_id, staff_id, attendance_date, status, check_in, check_out, remarks')
+      .eq('staff_id', staffId)
+      .gte('attendance_date', monthStart)
+      .lte('attendance_date', monthEnd)
+      .order('attendance_date', { ascending: true });
+    if (error) throw error;
+    return (data ?? []) as unknown as StaffAttendanceRow[];
+  },
+
+  async markSelfAttendance(
+    action: 'check_in' | 'check_out',
+    remarks?: string
+  ): Promise<StaffAttendanceRow> {
+    const { data, error } = await supabase.rpc('mark_self_staff_attendance', {
+      p_action: action,
+      p_remarks: remarks?.trim() || null,
+    });
+    if (error) {
+      const msg = error.message || '';
+      if (error.code === 'PGRST202' || msg.includes('mark_self_staff_attendance')) {
+        throw new Error(
+          'Self attendance is not enabled in the database yet. Please apply migration 0022.'
+        );
+      }
+      throw error;
+    }
+    return data as StaffAttendanceRow;
+  },
+
+  async syncAutoCheckout(): Promise<{
+    updated_count: number;
+    close_time: string;
+    auto_checkout_time: string;
+    timezone: string;
+  } | null> {
+    const { data, error } = await supabase.rpc('sync_my_auto_checkout');
+    if (error) {
+      // Silently ignore before migration 0023 is applied
+      if (
+        error.code === 'PGRST202' ||
+        (error.message || '').includes('sync_my_auto_checkout')
+      ) {
+        return null;
+      }
+      throw error;
+    }
+    return (data ?? null) as {
+      updated_count: number;
+      close_time: string;
+      auto_checkout_time: string;
+      timezone: string;
+    } | null;
+  },
 };
 
 export interface ApprovedLeaveOnDate {
@@ -1687,7 +1759,13 @@ export const attendanceService = {
     };
   },
 
-  async getMonthlyReport(year: number, month: number, sectionFilter?: 'all' | 'none' | string, studentId?: string) {
+  async getMonthlyReport(
+    year: number,
+    month: number,
+    sectionFilter?: 'all' | 'none' | string,
+    studentId?: string,
+    classId?: string
+  ) {
     const lastDay = new Date(year, month, 0).getDate();
     const start = `${year}-${String(month).padStart(2, '0')}-01`;
     const end = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
@@ -1702,6 +1780,7 @@ export const attendanceService = {
       .order('attendance_date', { ascending: true });
 
     if (studentId) q = q.eq('student_id', studentId);
+    if (classId) q = q.eq('student_enrollments.class_id', classId);
     if (sectionFilter === 'none') {
       q = q.is('student_enrollments.section_id', null);
     } else if (sectionFilter && sectionFilter !== 'all') {
@@ -1809,6 +1888,56 @@ export const attendanceService = {
       .sort((a, b) => a.student_name.localeCompare(b.student_name));
 
     return { year, month, records };
+  },
+
+  async getAttendanceRange(
+    enrollmentIds: string[],
+    startDate: string,
+    endDate: string
+  ): Promise<
+    Array<{
+      id: string;
+      enrollment_id: string;
+      student_id: string;
+      attendance_date: string;
+      status: 'present' | 'absent' | 'late' | 'half_day' | 'leave';
+      remarks: string | null;
+    }>
+  > {
+    if (enrollmentIds.length === 0) return [];
+    const results: Array<{
+      id: string;
+      enrollment_id: string;
+      student_id: string;
+      attendance_date: string;
+      status: 'present' | 'absent' | 'late' | 'half_day' | 'leave';
+      remarks: string | null;
+    }> = [];
+    const CHUNK = 150;
+    for (let i = 0; i < enrollmentIds.length; i += CHUNK) {
+      const slice = enrollmentIds.slice(i, i + CHUNK);
+      const { data, error } = await supabase
+        .from('student_attendance')
+        .select('id, enrollment_id, student_id, attendance_date, status, remarks')
+        .in('enrollment_id', slice)
+        .gte('attendance_date', startDate)
+        .lte('attendance_date', endDate)
+        .order('attendance_date', { ascending: true });
+      if (error) throw error;
+      if (data?.length) {
+        results.push(
+          ...(data as Array<{
+            id: string;
+            enrollment_id: string;
+            student_id: string;
+            attendance_date: string;
+            status: 'present' | 'absent' | 'late' | 'half_day' | 'leave';
+            remarks: string | null;
+          }>)
+        );
+      }
+    }
+    return results;
   },
 
   async getStudentMonthlyDates(
@@ -2296,6 +2425,12 @@ export interface MarkRow {
   students?: { first_name: string; last_name: string; admission_number: string } | null;
 }
 
+export interface HomeworkSubmissionFeedback {
+  comments: string;
+  marks: number | null;
+  created_at: string;
+}
+
 export interface HomeworkSubmissionRow {
   id: string;
   homework_id: string;
@@ -2305,6 +2440,7 @@ export interface HomeworkSubmissionRow {
   submitted_at: string;
   status: string;
   students?: { first_name: string; last_name: string; admission_number: string } | null;
+  homework_feedback?: HomeworkSubmissionFeedback[] | HomeworkSubmissionFeedback | null;
 }
 
 export const feesService = {
@@ -2669,7 +2805,7 @@ export const homeworkService = {
   async list(sectionId?: string | null): Promise<HomeworkItem[]> {
     let q = supabase
       .from('homework')
-      .select('*, classes(name), sections(name), subjects(name), staff(name)')
+      .select('*, classes(name), sections(name), subjects(name), staff(name), homework_submissions(count)')
       .order('due_date', { ascending: true });
     if (sectionId === null) {
       q = q.is('section_id', null);
@@ -2678,7 +2814,14 @@ export const homeworkService = {
     }
     const { data, error } = await q;
     if (error) throw error;
-    return (data ?? []) as HomeworkItem[];
+    return (data ?? []).map((row) => {
+      const raw = row as HomeworkItem & { homework_submissions?: Array<{ count?: number }> | null };
+      const count = Array.isArray(raw.homework_submissions)
+        ? Number(raw.homework_submissions[0]?.count ?? 0)
+        : 0;
+      const { homework_submissions: _ignored, ...rest } = raw;
+      return { ...rest, submission_count: Number.isFinite(count) ? count : 0 };
+    }) as HomeworkItem[];
   },
 
   async createHomework(payload: {
@@ -2721,8 +2864,13 @@ export const homeworkService = {
       .update({ ...payload, section_id: payload.section_id || null })
       .eq('id', homeworkId)
       .select('*, classes(name), sections(name), subjects(name), staff(name)')
-      .single();
+      .maybeSingle();
     if (error) throw error;
+    if (!data) {
+      throw new Error(
+        'Could not update this homework. Make sure your account is linked to the assigned teacher (or ask an Admin to update it).'
+      );
+    }
     return data as HomeworkItem;
   },
 
@@ -2734,11 +2882,49 @@ export const homeworkService = {
   async getSubmissions(homeworkId: string): Promise<HomeworkSubmissionRow[]> {
     const { data, error } = await supabase
       .from('homework_submissions')
-      .select('id, homework_id, student_id, content, file_path, submitted_at, status, students(first_name, last_name, admission_number)')
+      .select('id, homework_id, student_id, content, file_path, submitted_at, status, students(first_name, last_name, admission_number), homework_feedback(comments, marks, created_at)')
       .eq('homework_id', homeworkId)
       .order('submitted_at', { ascending: false });
     if (error) throw error;
     return (data ?? []) as unknown as HomeworkSubmissionRow[];
+  },
+
+  async getMySubmissions(studentId: string): Promise<HomeworkSubmissionRow[]> {
+    const { data, error } = await supabase
+      .from('homework_submissions')
+      .select('id, homework_id, student_id, content, file_path, submitted_at, status, homework_feedback(comments, marks, created_at)')
+      .eq('student_id', studentId)
+      .order('submitted_at', { ascending: false });
+    if (error) throw error;
+    return (data ?? []) as unknown as HomeworkSubmissionRow[];
+  },
+
+  async submitHomework(payload: {
+    school_id: string;
+    homework_id: string;
+    student_id: string;
+    content: string | null;
+    file_path?: string | null;
+    is_late?: boolean;
+  }): Promise<HomeworkSubmissionRow> {
+    const { data, error } = await supabase
+      .from('homework_submissions')
+      .upsert(
+        {
+          school_id: payload.school_id,
+          homework_id: payload.homework_id,
+          student_id: payload.student_id,
+          content: payload.content,
+          file_path: payload.file_path ?? null,
+          submitted_at: new Date().toISOString(),
+          status: payload.is_late ? 'late' : 'submitted',
+        },
+        { onConflict: 'homework_id,student_id' }
+      )
+      .select('id, homework_id, student_id, content, file_path, submitted_at, status, homework_feedback(comments, marks, created_at)')
+      .single();
+    if (error) throw error;
+    return data as unknown as HomeworkSubmissionRow;
   },
 
   async getMaterials(): Promise<LearningMaterial[]> {

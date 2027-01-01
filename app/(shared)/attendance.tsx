@@ -1,14 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarDays,
   CalendarOff,
   Check,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CloudUpload,
+  LayoutGrid,
+  List,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react-native';
 import {
   attendanceService,
+  dashboardService,
   schoolService,
   studentsService,
   type AttendanceCorrectionRow,
@@ -25,7 +27,7 @@ import { PERMISSIONS } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
 import { formatDate, getErrorMessage, titleCaseStatus, todayIsoDate } from '@/utils/format';
 import { getMonthWorkingDays, toIsoWeekday } from '@/utils/attendanceStats';
-import type { AttendanceStatus } from '@/types/database';
+import type { AttendanceStatus, StudentEnrollment, TeacherAssignedClassItem } from '@/types/database';
 import {
   Badge,
   Button,
@@ -47,7 +49,14 @@ type AttendanceTab = 'mark' | 'corrections' | 'monthly' | 'queue';
 type SectionFilterValue = 'all' | 'none' | string;
 type ToastState = { kind: 'success' | 'error'; message: string } | null;
 
-const STATUS_OPTIONS: AttendanceStatus[] = ['present', 'absent', 'late', 'half_day', 'leave'];
+const STATUS_OPTIONS: AttendanceStatus[] = ['present', 'absent'];
+const CYCLE_NEXT: Record<AttendanceStatus, AttendanceStatus> = {
+  absent: 'present',
+  present: 'absent',
+  leave: 'present',
+  late: 'present',
+  half_day: 'present',
+};
 const STATUS_META: Record<
   AttendanceStatus,
   { short: string; label: string; bg: string; border: string; text: string }
@@ -59,11 +68,29 @@ const STATUS_META: Record<
   leave: { short: 'LV', label: 'Leave', bg: '#EFF4FF', border: '#002776', text: '#001F5E' },
 };
 const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const PAGE_SIZE = 20;
+const BOARD_ROW_HEIGHT = 54;
+const BOARD_HEADER_HEIGHT = 44;
+
+const parseIsoDate = (iso: string): Date => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+};
+
+const formatIsoLocal = (dt: Date): string =>
+  `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+
+const addDaysIso = (iso: string, delta: number): string => {
+  const dt = parseIsoDate(iso);
+  dt.setDate(dt.getDate() + delta);
+  return formatIsoLocal(dt);
+};
 
 export default function AttendanceScreen() {
-  const { hasPermission } = useAuth();
+  const { activeRole, hasPermission } = useAuth();
+  const isTeacher = activeRole === 'teacher';
   const qc = useQueryClient();
   const appToast = useAppToast();
   const canReviewCorrections =
@@ -83,6 +110,9 @@ export default function AttendanceScreen() {
   const [marksMap, setMarksMap] = useState<Record<string, AttendanceStatus>>({});
   const [rosterSearch, setRosterSearch] = useState('');
   const [rosterLimit, setRosterLimit] = useState(PAGE_SIZE);
+  const [markViewMode, setMarkViewMode] = useState<'board' | 'cards'>('board');
+  const [pickerStudent, setPickerStudent] = useState<StudentEnrollment | null>(null);
+  const historyScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   // Mark Filter Drawer state
   const [filterOpen, setFilterOpen] = useState(false);
@@ -124,11 +154,68 @@ export default function AttendanceScreen() {
   const [queueLimit, setQueueLimit] = useState(PAGE_SIZE);
   const [syncing, setSyncing] = useState(false);
 
+  const teacherDashQ = useQuery({
+    queryKey: ['dashboard', 'teacher'],
+    queryFn: () => dashboardService.getTeacherDashboard(),
+    enabled: isTeacher,
+  });
+
+  const assignedUnits = useMemo(
+    () => (isTeacher ? teacherDashQ.data?.assigned_class_items ?? [] : []),
+    [isTeacher, teacherDashQ.data]
+  );
+
+  const matchesUnit = (
+    u: TeacherAssignedClassItem,
+    clsId: string | null,
+    secVal: SectionFilterValue
+  ) => u.class_id === clsId && (u.section_id ?? 'none') === secVal;
+
+  const activeAssignedUnit = useMemo(() => {
+    if (!isTeacher || assignedUnits.length === 0) return null;
+    return (
+      assignedUnits.find((u) => matchesUnit(u, selectedClassId, sectionFilter)) ??
+      assignedUnits[0]
+    );
+  }, [isTeacher, assignedUnits, selectedClassId, sectionFilter]);
+
+  useEffect(() => {
+    if (!isTeacher || assignedUnits.length === 0) return;
+    const alreadyValid = assignedUnits.some((u) => matchesUnit(u, selectedClassId, sectionFilter));
+    if (!alreadyValid) {
+      const first = assignedUnits[0];
+      setSelectedClassId(first.class_id);
+      setSectionFilter(first.section_id ?? 'none');
+      setMonthlySectionFilter(first.section_id ?? 'none');
+      setMarksMap({});
+    }
+  }, [isTeacher, assignedUnits, selectedClassId, sectionFilter]);
+
+  const selectTeacherUnit = (unit: TeacherAssignedClassItem) => {
+    setSelectedClassId(unit.class_id);
+    setSectionFilter(unit.section_id ?? 'none');
+    setMonthlySectionFilter(unit.section_id ?? 'none');
+    setMarksMap({});
+    setRosterLimit(PAGE_SIZE);
+    setMonthlyLimit(PAGE_SIZE);
+  };
+
   const sessionsQ = useQuery({ queryKey: ['sessions'], queryFn: () => schoolService.getSessions(), staleTime: 0 });
   const classesQ = useQuery({ queryKey: ['classes'], queryFn: () => schoolService.getClasses(), staleTime: 0 });
   const sectionsQ = useQuery({ queryKey: ['sections'], queryFn: () => schoolService.getSections(), staleTime: 0 });
   const activeSession = (sessionsQ.data ?? []).find((s) => s.is_active);
-  const activeClass = (classesQ.data ?? []).find((c) => c.id === selectedClassId) ?? classesQ.data?.[0];
+  const activeClass = isTeacher
+    ? activeAssignedUnit
+      ? (classesQ.data ?? []).find((c) => c.id === activeAssignedUnit.class_id) ?? null
+      : null
+    : (classesQ.data ?? []).find((c) => c.id === selectedClassId) ?? classesQ.data?.[0] ?? null;
+
+  const effectiveClassId = isTeacher ? activeAssignedUnit?.class_id ?? null : activeClass?.id ?? null;
+  const effectiveSectionFilter: SectionFilterValue = isTeacher
+    ? activeAssignedUnit
+      ? activeAssignedUnit.section_id ?? 'none'
+      : 'none'
+    : sectionFilter;
 
   const classSections = useMemo(
     () => (sectionsQ.data ?? []).filter((s) => activeClass && s.class_id === activeClass.id),
@@ -142,26 +229,35 @@ export default function AttendanceScreen() {
   );
 
   const activeSection =
-    sectionFilter !== 'all' && sectionFilter !== 'none'
-      ? classSections.find((s) => s.id === sectionFilter) ?? null
+    effectiveSectionFilter !== 'all' && effectiveSectionFilter !== 'none'
+      ? classSections.find((s) => s.id === effectiveSectionFilter) ?? null
       : null;
 
   // Map sectionFilter -> getRoster param:
   // 'all' => undefined (all sections + no section), 'none' => null (strictly no section), uuid => exact section
-  const rosterSectionParam: string | null | undefined =
-    sectionFilter === 'all' ? undefined : sectionFilter === 'none' ? null : activeSection?.id ?? null;
+  const rosterSectionParam: string | null | undefined = isTeacher
+    ? activeAssignedUnit?.section_id ?? null
+    : sectionFilter === 'all'
+    ? undefined
+    : sectionFilter === 'none'
+    ? null
+    : activeSection?.id ?? null;
 
   const rosterQ = useQuery({
-    queryKey: ['roster', activeClass?.id, sectionFilter, activeSession?.id],
-    queryFn: () => studentsService.getRoster(activeClass!.id, rosterSectionParam, activeSession?.id),
-    enabled: Boolean(activeClass?.id) && tab === 'mark',
+    queryKey: ['roster', effectiveClassId, effectiveSectionFilter, activeSession?.id],
+    queryFn: () => studentsService.getRoster(effectiveClassId!, rosterSectionParam, activeSession?.id),
+    enabled: Boolean(effectiveClassId) && tab === 'mark' && (!isTeacher || Boolean(activeAssignedUnit)),
     staleTime: 0,
     refetchOnMount: 'always',
   });
 
+  const summarySectionId = isTeacher
+    ? activeAssignedUnit?.section_id ?? undefined
+    : activeSection?.id;
+
   const summaryQ = useQuery({
-    queryKey: ['attendance-daily', date, activeSection?.id ?? 'all'],
-    queryFn: () => attendanceService.getDailySummary(date, activeSection?.id),
+    queryKey: ['attendance-daily', date, summarySectionId ?? 'all'],
+    queryFn: () => attendanceService.getDailySummary(date, summarySectionId),
     enabled: tab === 'mark',
     staleTime: 0,
     refetchOnMount: 'always',
@@ -175,10 +271,24 @@ export default function AttendanceScreen() {
     refetchOnMount: 'always',
   });
 
+  const effectiveMonthlyClassId = isTeacher ? activeAssignedUnit?.class_id : undefined;
+  const effectiveMonthlySection: SectionFilterValue = isTeacher
+    ? activeAssignedUnit
+      ? activeAssignedUnit.section_id ?? 'none'
+      : 'none'
+    : monthlySectionFilter;
+
   const monthlyQ = useQuery({
-    queryKey: ['attendance-monthly', year, month, monthlySectionFilter],
-    queryFn: () => attendanceService.getMonthlyReport(year, month, monthlySectionFilter),
-    enabled: tab === 'monthly',
+    queryKey: ['attendance-monthly', year, month, effectiveMonthlyClassId ?? 'all', effectiveMonthlySection],
+    queryFn: () =>
+      attendanceService.getMonthlyReport(
+        year,
+        month,
+        effectiveMonthlySection,
+        undefined,
+        effectiveMonthlyClassId
+      ),
+    enabled: tab === 'monthly' && (!isTeacher || Boolean(activeAssignedUnit)),
     staleTime: 0,
     refetchOnMount: 'always',
   });
@@ -189,9 +299,11 @@ export default function AttendanceScreen() {
   });
 
   const selectedDateStatus = useMemo(() => {
-    const holiday = (holidaysQ.data ?? []).find((h) => h.holiday_date === date) ?? null;
-    const parts = date.split('-').map(Number);
-    const dObj = parts.length === 3 ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date();
+    const holiday =
+      (holidaysQ.data ?? []).find(
+        (h) => h.holiday_date <= date && (h.end_date ?? h.holiday_date) >= date
+      ) ?? null;
+    const dObj = parseIsoDate(date);
     const isOffDay = toIsoWeekday(dObj.getDay()) === 7; // Sunday weekly off
     return {
       holiday,
@@ -199,6 +311,115 @@ export default function AttendanceScreen() {
       isBlocked: Boolean(holiday) || isOffDay,
     };
   }, [date, holidaysQ.data]);
+
+  // 7-day window ending on selected `date` (6 previous days + selected day)
+  const last7Days = useMemo(() => {
+    const items: Array<{
+      iso: string;
+      dayNum: number;
+      weekdayShort: string;
+      isSunday: boolean;
+      holidayTitle: string | null;
+      isSelected: boolean;
+    }> = [];
+    for (let offset = -6; offset <= 0; offset++) {
+      const iso = addDaysIso(date, offset);
+      const dt = parseIsoDate(iso);
+      const holiday =
+        (holidaysQ.data ?? []).find(
+          (h) => h.holiday_date <= iso && (h.end_date ?? h.holiday_date) >= iso
+        ) ?? null;
+      items.push({
+        iso,
+        dayNum: dt.getDate(),
+        weekdayShort: WEEKDAY_SHORT[dt.getDay()],
+        isSunday: toIsoWeekday(dt.getDay()) === 7,
+        holidayTitle: holiday?.title ?? null,
+        isSelected: offset === 0,
+      });
+    }
+    return items;
+  }, [date, holidaysQ.data]);
+
+  const prev6Days = useMemo(() => last7Days.slice(0, 6), [last7Days]);
+  const selectedDayCol = last7Days[6];
+  const historyStartDate = last7Days[0].iso;
+
+  const rosterEnrollmentIds = useMemo(
+    () => (rosterQ.data ?? []).map((enr) => enr.id),
+    [rosterQ.data]
+  );
+
+  const historyQ = useQuery({
+    queryKey: ['attendance-history', effectiveClassId, effectiveSectionFilter, historyStartDate, date, rosterEnrollmentIds.length],
+    queryFn: () => attendanceService.getAttendanceRange(rosterEnrollmentIds, historyStartDate, date),
+    enabled: tab === 'mark' && rosterEnrollmentIds.length > 0,
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+
+  const historyByEnrollment = useMemo(() => {
+    const map = new Map<string, Map<string, { status: AttendanceStatus; remarks: string | null }>>();
+    for (const r of historyQ.data ?? []) {
+      let inner = map.get(r.enrollment_id);
+      if (!inner) {
+        inner = new Map();
+        map.set(r.enrollment_id, inner);
+      }
+      inner.set(r.attendance_date, { status: r.status, remarks: r.remarks });
+    }
+    return map;
+  }, [historyQ.data]);
+
+  // Clear local unsaved overrides when changing date or class/section scope
+  useEffect(() => {
+    setMarksMap({});
+  }, [date, effectiveClassId, effectiveSectionFilter]);
+
+  const getStatusForEnrollment = (enrollmentId: string): AttendanceStatus =>
+    marksMap[enrollmentId] ?? historyByEnrollment.get(enrollmentId)?.get(date)?.status ?? 'absent';
+
+  const cycleEnrollmentStatus = (enrollmentId: string) => {
+    if (selectedDateStatus.isBlocked) return;
+    const current = getStatusForEnrollment(enrollmentId);
+    const next = CYCLE_NEXT[current];
+    setMarksMap((m) => ({ ...m, [enrollmentId]: next }));
+  };
+
+  const liveTodayCounts = useMemo(() => {
+    const counts = { present: 0, absent: 0, late: 0, half_day: 0, leave: 0, saved: 0 };
+    for (const enr of rosterQ.data ?? []) {
+      const savedRec = historyByEnrollment.get(enr.id)?.get(date);
+      if (savedRec) counts.saved += 1;
+      const st = marksMap[enr.id] ?? savedRec?.status ?? 'absent';
+      counts[st] += 1;
+    }
+    return counts;
+  }, [rosterQ.data, historyByEnrollment, date, marksMap]);
+
+  const changedCount = useMemo(() => {
+    let n = 0;
+    for (const enr of rosterQ.data ?? []) {
+      const local = marksMap[enr.id];
+      if (local === undefined) continue;
+      const baseline: AttendanceStatus =
+        historyByEnrollment.get(enr.id)?.get(date)?.status ?? 'absent';
+      if (local !== baseline) n += 1;
+    }
+    return n;
+  }, [rosterQ.data, marksMap, historyByEnrollment, date]);
+
+  const hasAttendanceChanges = changedCount > 0;
+
+  const getPrevAbsentCount = (enrollmentId: string): number => {
+    const inner = historyByEnrollment.get(enrollmentId);
+    if (!inner) return 0;
+    let count = 0;
+    for (const d of prev6Days) {
+      if (inner.get(d.iso)?.status === 'absent') count += 1;
+    }
+    return count;
+  };
 
   const monthStats = useMemo(
     () =>
@@ -317,24 +538,6 @@ export default function AttendanceScreen() {
     return found ? `Sec ${found.name}` : 'Section';
   };
 
-  const handleMarkAllPresent = () => {
-    if (selectedDateStatus.isBlocked) {
-      setToast({
-        kind: 'error',
-        message: selectedDateStatus.holiday
-          ? `Cannot mark attendance on holiday: ${selectedDateStatus.holiday.title}.`
-          : 'Cannot mark attendance on a weekly off day (Sunday).',
-      });
-      return;
-    }
-    const next: Record<string, AttendanceStatus> = { ...marksMap };
-    for (const enr of rosterQ.data ?? []) {
-      next[enr.id] = 'present';
-    }
-    setMarksMap(next);
-    setToast({ kind: 'success', message: `Marked ${(rosterQ.data ?? []).length} students as Present.` });
-  };
-
   const saveDraftAndSyncMut = useMutation({
     mutationFn: async () => {
       if (selectedDateStatus.isBlocked) {
@@ -344,9 +547,10 @@ export default function AttendanceScreen() {
             : 'Cannot mark attendance on a weekly off day (Sunday).'
         );
       }
-      if (!activeSession || !activeClass || !rosterQ.data?.length) {
+      if (!activeSession || !effectiveClassId || !rosterQ.data?.length) {
         throw new Error('Select a class with enrolled students first.');
       }
+      const clsName = activeClass?.name ?? activeAssignedUnit?.label ?? 'Class';
       // Group strictly by each enrollment's own section_id (NULL vs UUID) so
       // class-only and section-level attendance sessions never mix even in 'All' mode.
       const groups = new Map<string, typeof rosterQ.data>();
@@ -362,14 +566,14 @@ export default function AttendanceScreen() {
         const secName = secId ? list[0]?.sections?.name : null;
         await offlineAttendanceQueue.saveDraft({
           session_id: activeSession.id,
-          class_id: activeClass.id,
+          class_id: effectiveClassId,
           section_id: secId,
-          section_label: secName ? `${activeClass.name} - ${secName}` : `${activeClass.name} (No Section)`,
+          section_label: secName ? `${clsName} - ${secName}` : `${clsName} (No Section)`,
           attendance_date: date,
           entries: list.map((enr) => ({
             enrollment_id: enr.id,
             student_name: `${enr.students?.first_name ?? ''} ${enr.students?.last_name ?? ''}`.trim(),
-            status: marksMap[enr.id] ?? 'present',
+            status: getStatusForEnrollment(enr.id),
           })),
         });
       }
@@ -378,7 +582,12 @@ export default function AttendanceScreen() {
     onSuccess: async (res) => {
       await loadDrafts();
       await qc.invalidateQueries({ queryKey: ['attendance-daily'] });
+      await qc.invalidateQueries({ queryKey: ['attendance-history'] });
       await qc.refetchQueries({ queryKey: ['attendance-daily'] });
+      await qc.refetchQueries({ queryKey: ['attendance-history'] });
+      if (res.failed === 0) {
+        setMarksMap({});
+      }
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
       setToast({
         kind: res.failed > 0 ? 'error' : 'success',
@@ -395,6 +604,7 @@ export default function AttendanceScreen() {
       await qc.invalidateQueries({ queryKey: ['attendance-corrections'] });
       await qc.refetchQueries({ queryKey: ['attendance-corrections'] });
       void qc.invalidateQueries({ queryKey: ['attendance-daily'] });
+      void qc.invalidateQueries({ queryKey: ['attendance-history'] });
       setToast({ kind: 'success', message: `Correction ${vars.status}.` });
     },
     onError: (e) => setToast({ kind: 'error', message: getErrorMessage(e) }),
@@ -406,6 +616,7 @@ export default function AttendanceScreen() {
       const res = await offlineAttendanceQueue.syncPending();
       await loadDrafts();
       await qc.invalidateQueries({ queryKey: ['attendance-daily'] });
+      await qc.invalidateQueries({ queryKey: ['attendance-history'] });
       setToast({
         kind: res.failed > 0 ? 'error' : 'success',
         message: `Sync complete — Synced: ${res.synced} · Conflicts: ${res.conflicts} · Failed: ${res.failed}`,
@@ -480,6 +691,50 @@ export default function AttendanceScreen() {
     </View>
   );
 
+  const renderTeacherUnitSelector = () => {
+    if (!isTeacher || assignedUnits.length === 0) return null;
+    if (assignedUnits.length === 1) {
+      const unit = assignedUnits[0];
+      return (
+        <View className="mb-3 flex-row items-center gap-1.5">
+          <View className="flex-row items-center rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1">
+            <Text className="text-[11px] font-bold text-indigo-800">{unit.label}</Text>
+          </View>
+          <View className="flex-row items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1">
+            <Text className="text-[10px] font-semibold text-slate-600">My Assigned Class</Text>
+          </View>
+        </View>
+      );
+    }
+    return (
+      <View className="mb-3 flex-row flex-wrap items-center gap-1.5">
+        {assignedUnits.map((unit) => {
+          const key = `${unit.class_id}-${unit.section_id ?? 'none'}`;
+          const active =
+            activeAssignedUnit?.class_id === unit.class_id &&
+            (activeAssignedUnit?.section_id ?? 'none') === (unit.section_id ?? 'none');
+          return (
+            <TouchableOpacity
+              key={key}
+              activeOpacity={0.8}
+              onPress={() => selectTeacherUnit(unit)}
+              className={`flex-row items-center rounded-full border px-3 py-1 ${
+                active ? 'border-indigo-700 bg-indigo-700' : 'border-indigo-200 bg-indigo-50'
+              }`}
+            >
+              {active ? <Check size={11} color="#FFFFFF" style={{ marginRight: 4 }} /> : null}
+              <Text
+                className={`text-[11px] font-semibold ${active ? 'text-white' : 'text-indigo-800'}`}
+              >
+                {unit.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+
   const tabs: Array<{ key: AttendanceTab; label: string }> = [
     { key: 'mark', label: 'Mark' },
     { key: 'corrections', label: 'Corrections' },
@@ -487,10 +742,10 @@ export default function AttendanceScreen() {
     { key: 'queue', label: 'Offline' },
   ];
 
-  return (
-    <Screen edges={['bottom', 'left', 'right']}>
+  const stickyTopBar = (
+    <View>
       {/* Top Segmented Tabs */}
-      <View className="mb-3 flex-row rounded-xl bg-slate-200 p-1">
+      <View className="mb-2.5 flex-row rounded-xl bg-slate-200 p-1">
         {tabs.map((t) => {
           const active = tab === t.key;
           return (
@@ -508,6 +763,64 @@ export default function AttendanceScreen() {
         })}
       </View>
 
+      {/* Sticky Submit Attendance Bar (Mark tab only) */}
+      {tab === 'mark' && (rosterQ.data ?? []).length > 0 ? (
+        <View
+          className="mb-2 flex-row items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
+          style={{ elevation: 2 }}
+        >
+          <View className="flex-1 flex-row flex-wrap items-center gap-1.5">
+            <View className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5">
+              <Text className="text-[10px] font-bold text-emerald-700">P {liveTodayCounts.present}</Text>
+            </View>
+            <View className="rounded-md border border-red-200 bg-red-50 px-1.5 py-0.5">
+              <Text className="text-[10px] font-bold text-red-700">A {liveTodayCounts.absent}</Text>
+            </View>
+            {liveTodayCounts.leave > 0 ? (
+              <View className="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5">
+                <Text className="text-[10px] font-bold text-indigo-800">LV {liveTodayCounts.leave}</Text>
+              </View>
+            ) : null}
+            {liveTodayCounts.late > 0 ? (
+              <View className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5">
+                <Text className="text-[10px] font-bold text-amber-700">L {liveTodayCounts.late}</Text>
+              </View>
+            ) : null}
+            {liveTodayCounts.half_day > 0 ? (
+              <View className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5">
+                <Text className="text-[10px] font-bold text-sky-700">HD {liveTodayCounts.half_day}</Text>
+              </View>
+            ) : null}
+            {hasAttendanceChanges ? (
+              <View className="rounded-full bg-amber-100 px-2 py-0.5">
+                <Text className="text-[10px] font-bold text-amber-800">{changedCount} changed</Text>
+              </View>
+            ) : liveTodayCounts.saved > 0 ? (
+              <Text className="text-[10px] font-semibold text-slate-500">
+                {liveTodayCounts.saved}/{rosterQ.data!.length} saved
+              </Text>
+            ) : null}
+          </View>
+          <Button
+            label={hasAttendanceChanges ? `Submit (${changedCount})` : 'Submit Attendance'}
+            size="sm"
+            disabled={selectedDateStatus.isBlocked || !hasAttendanceChanges}
+            onPress={() => saveDraftAndSyncMut.mutate()}
+            loading={saveDraftAndSyncMut.isPending}
+            icon={
+              <CloudUpload
+                size={14}
+                color={selectedDateStatus.isBlocked || !hasAttendanceChanges ? '#94A3B8' : '#FFFFFF'}
+              />
+            }
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <Screen edges={['bottom', 'left', 'right']} stickyHeader={stickyTopBar}>
       {/* MARK TAB */}
       {tab === 'mark' ? (
         <>
@@ -598,81 +911,478 @@ export default function AttendanceScreen() {
             rosterSearch,
             (v) => { setRosterSearch(v); setRosterLimit(PAGE_SIZE); },
             'Search student, roll #, admission #...',
-            { count: activeMarkFilterCount, onPress: openMarkFilterDrawer }
+            isTeacher ? undefined : { count: activeMarkFilterCount, onPress: openMarkFilterDrawer }
           )}
 
-          {/* Compact Active Filter Chips */}
-          <View className="mb-3 flex-row flex-wrap items-center gap-1.5">
-            {activeClass ? (
+          {/* Teacher: strictly own assigned class/section (no filter drawer). Admin/Principal: active filter chips */}
+          {isTeacher ? (
+            renderTeacherUnitSelector()
+          ) : (
+            <View className="mb-3 flex-row flex-wrap items-center gap-1.5">
+              {activeClass ? (
+                <TouchableOpacity
+                  onPress={openMarkFilterDrawer}
+                  className="flex-row items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1"
+                >
+                  <Text className="text-[11px] font-semibold text-indigo-700">{activeClass.name}</Text>
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity
-                onPress={openMarkFilterDrawer}
-                className="flex-row items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1"
-              >
-                <Text className="text-[11px] font-semibold text-indigo-700">{activeClass.name}</Text>
-              </TouchableOpacity>
-            ) : null}
-            <TouchableOpacity
-              onPress={() => (sectionFilter === 'all' ? openMarkFilterDrawer() : setSectionFilter('all'))}
-              className={`flex-row items-center rounded-full border px-2.5 py-1 ${
-                sectionFilter === 'all'
-                  ? 'border-slate-200 bg-slate-100'
-                  : 'border-teal-200 bg-teal-50'
-              }`}
-            >
-              <Text
-                className={`text-[11px] font-semibold ${
-                  sectionFilter === 'all' ? 'text-slate-600' : 'text-teal-800'
+                onPress={() => (sectionFilter === 'all' ? openMarkFilterDrawer() : setSectionFilter('all'))}
+                className={`flex-row items-center rounded-full border px-2.5 py-1 ${
+                  sectionFilter === 'all'
+                    ? 'border-slate-200 bg-slate-100'
+                    : 'border-teal-200 bg-teal-50'
                 }`}
               >
-                {sectionLabelFor(sectionFilter)}
-              </Text>
-              {sectionFilter !== 'all' ? (
-                <X size={11} color="#115E59" style={{ marginLeft: 4 }} />
-              ) : null}
-            </TouchableOpacity>
-            {sectionFilter !== 'all' ? (
-              <TouchableOpacity onPress={() => setSectionFilter('all')}>
-                <Text className="ml-1 text-[11px] font-bold text-indigo-700">Clear</Text>
+                <Text
+                  className={`text-[11px] font-semibold ${
+                    sectionFilter === 'all' ? 'text-slate-600' : 'text-teal-800'
+                  }`}
+                >
+                  {sectionLabelFor(sectionFilter)}
+                </Text>
+                {sectionFilter !== 'all' ? (
+                  <X size={11} color="#115E59" style={{ marginLeft: 4 }} />
+                ) : null}
               </TouchableOpacity>
-            ) : null}
-          </View>
+              {sectionFilter !== 'all' ? (
+                <TouchableOpacity onPress={() => setSectionFilter('all')}>
+                  <Text className="ml-1 text-[11px] font-bold text-indigo-700">Clear</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          )}
 
           {(rosterQ.data ?? []).length > 0 ? (
-            <View className="mb-3 flex-row items-center gap-2">
-              <Button
-                label="Mark All Present"
-                variant="secondary"
-                size="sm"
-                disabled={selectedDateStatus.isBlocked}
-                onPress={handleMarkAllPresent}
-                icon={<CheckCircle2 size={14} color={selectedDateStatus.isBlocked ? '#94A3B8' : '#047857'} />}
-                className="flex-1"
-              />
-              <Button
-                label="Submit"
-                size="sm"
-                disabled={selectedDateStatus.isBlocked}
-                onPress={() => saveDraftAndSyncMut.mutate()}
-                loading={saveDraftAndSyncMut.isPending}
-                icon={<CloudUpload size={14} color="#FFFFFF" />}
-                className="flex-1"
-              />
+            <View className="mb-2.5 flex-row items-center justify-between gap-2">
+              <Text className="flex-1 text-[10px] font-semibold text-slate-500">
+                {hasAttendanceChanges
+                  ? `${changedCount} unsaved change${changedCount === 1 ? '' : 's'} — tap Submit above`
+                  : 'Default: Absent · Tap a student to mark Present'}
+              </Text>
+
+              <View className="flex-row rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                <TouchableOpacity
+                  onPress={() => setMarkViewMode('board')}
+                  accessibilityRole="button"
+                  accessibilityLabel="7-day board view"
+                  className={`flex-row items-center rounded-md px-2 py-1 ${
+                    markViewMode === 'board' ? 'bg-white' : 'bg-transparent'
+                  }`}
+                >
+                  <LayoutGrid size={12} color={markViewMode === 'board' ? '#002776' : '#64748B'} />
+                  <Text
+                    className={`ml-1 text-[10px] font-bold ${
+                      markViewMode === 'board' ? 'text-indigo-800' : 'text-slate-500'
+                    }`}
+                  >
+                    Board
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setMarkViewMode('cards')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Card view"
+                  className={`flex-row items-center rounded-md px-2 py-1 ${
+                    markViewMode === 'cards' ? 'bg-white' : 'bg-transparent'
+                  }`}
+                >
+                  <List size={12} color={markViewMode === 'cards' ? '#002776' : '#64748B'} />
+                  <Text
+                    className={`ml-1 text-[10px] font-bold ${
+                      markViewMode === 'cards' ? 'text-indigo-800' : 'text-slate-500'
+                    }`}
+                  >
+                    Cards
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ) : null}
 
-          {rosterQ.isLoading ? (
+          {isTeacher && teacherDashQ.isLoading ? (
+            <LoadingState message="Loading your assigned classes..." />
+          ) : isTeacher && teacherDashQ.error ? (
+            <ErrorState message={getErrorMessage(teacherDashQ.error)} onRetry={() => void teacherDashQ.refetch()} />
+          ) : isTeacher && assignedUnits.length === 0 ? (
+            <EmptyState
+              title={
+                (teacherDashQ.data?.assigned_class_labels ?? []).length > 0
+                  ? 'Assigned class list unavailable'
+                  : 'No class assigned yet'
+              }
+              description={
+                (teacherDashQ.data?.assigned_class_labels ?? []).length > 0
+                  ? 'Please apply the latest database migration (0017) to load your assigned class & section roster.'
+                  : 'Ask your administrator to assign a class and section to your teacher profile.'
+              }
+            />
+          ) : rosterQ.isLoading ? (
             <LoadingState message="Loading class roster..." />
           ) : rosterQ.error ? (
             <ErrorState message={getErrorMessage(rosterQ.error)} onRetry={() => void rosterQ.refetch()} />
           ) : filteredRoster.length === 0 ? (
             <EmptyState
               title="No active enrollments found"
-              description={rosterSearch ? 'No students match your search.' : 'Change filters or enroll students in this class.'}
+              description={
+                rosterSearch
+                  ? 'No students match your search.'
+                  : isTeacher
+                  ? 'No students are enrolled in your assigned class/section yet.'
+                  : 'Change filters or enroll students in this class.'
+              }
             />
+          ) : markViewMode === 'board' ? (
+            <>
+              {/* 7-Day Attendance Board */}
+              <View className="mb-2 flex-row items-center justify-between px-0.5">
+                <Text className="text-[10px] font-semibold text-slate-500">
+                  Last 6 days + {selectedDayCol.iso === todayIsoDate() ? 'Today' : formatDate(selectedDayCol.iso)}
+                </Text>
+                <Text className="text-[10px] font-semibold text-indigo-700">
+                  {historyQ.isFetching ? 'Loading history...' : 'Tap cell to toggle · Name for options'}
+                </Text>
+              </View>
+
+              <View className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                <View className="flex-row">
+                  {/* Pinned Left: Student Column */}
+                  <View style={{ width: 108, borderRightWidth: 1, borderRightColor: '#E2E8F0' }}>
+                    <View
+                      style={{
+                        height: BOARD_HEADER_HEIGHT,
+                        backgroundColor: '#F4F9FF',
+                        borderBottomWidth: 1,
+                        borderBottomColor: '#CBD5E1',
+                        justifyContent: 'center',
+                        paddingHorizontal: 8,
+                      }}
+                    >
+                      <Text className="text-[10px] font-extrabold uppercase text-slate-700">
+                        Student
+                      </Text>
+                      <Text className="text-[9px] font-medium text-slate-500">
+                        {filteredRoster.length} total
+                      </Text>
+                    </View>
+                    {filteredRoster.slice(0, rosterLimit).map((enr, idx) => {
+                      const prevAbsent = getPrevAbsentCount(enr.id);
+                      const fullName = `${enr.students?.first_name ?? ''} ${enr.students?.last_name ?? ''}`.trim();
+                      const showSec = !isTeacher && sectionFilter === 'all' && enr.sections?.name;
+                      return (
+                        <TouchableOpacity
+                          key={enr.id}
+                          activeOpacity={0.75}
+                          onPress={() => setPickerStudent(enr)}
+                          style={{
+                            height: BOARD_ROW_HEIGHT,
+                            backgroundColor: idx % 2 === 1 ? '#FAFBFD' : '#FFFFFF',
+                            borderBottomWidth: idx === Math.min(rosterLimit, filteredRoster.length) - 1 ? 0 : 1,
+                            borderBottomColor: '#F1F5F9',
+                            justifyContent: 'center',
+                            paddingHorizontal: 8,
+                          }}
+                        >
+                          <Text className="text-[11px] font-bold text-slate-900" numberOfLines={1}>
+                            {fullName || 'Student'}
+                          </Text>
+                          <View className="mt-0.5 flex-row items-center gap-1">
+                            <Text className="text-[9px] font-medium text-slate-500" numberOfLines={1}>
+                              {showSec ? `${enr.sections!.name} · ` : ''}#{enr.roll_number ?? '—'}
+                            </Text>
+                            {prevAbsent >= 2 ? (
+                              <View className="rounded bg-red-100 px-1 py-0">
+                                <Text className="text-[8px] font-extrabold text-red-700">
+                                  {prevAbsent}A
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  {/* Middle Scrollable: Previous 6 Days */}
+                  <ScrollView
+                    ref={historyScrollRef}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ flex: 1 }}
+                    contentContainerStyle={{ flexGrow: 1 }}
+                    onContentSizeChange={() => historyScrollRef.current?.scrollToEnd({ animated: false })}
+                  >
+                    <View style={{ flex: 1 }}>
+                      {/* Prev 6 Days Header */}
+                      <View
+                        style={{
+                          height: BOARD_HEADER_HEIGHT,
+                          flexDirection: 'row',
+                          backgroundColor: '#F4F9FF',
+                          borderBottomWidth: 1,
+                          borderBottomColor: '#CBD5E1',
+                        }}
+                      >
+                        {prev6Days.map((d) => (
+                          <View
+                            key={d.iso}
+                            style={{
+                              flex: 1,
+                              minWidth: 33,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: d.holidayTitle
+                                ? '#F5F3FF'
+                                : d.isSunday
+                                ? '#F1F5F9'
+                                : 'transparent',
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 9,
+                                fontWeight: '700',
+                                color: d.holidayTitle ? '#6D28D9' : d.isSunday ? '#DC2626' : '#64748B',
+                              }}
+                            >
+                              {d.weekdayShort.slice(0, 2)}
+                            </Text>
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                fontWeight: '800',
+                                color: d.holidayTitle ? '#6D28D9' : d.isSunday ? '#94A3B8' : '#334155',
+                              }}
+                            >
+                              {d.dayNum}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+
+                      {/* Prev 6 Days Rows */}
+                      {filteredRoster.slice(0, rosterLimit).map((enr, idx) => {
+                        const inner = historyByEnrollment.get(enr.id);
+                        return (
+                          <View
+                            key={enr.id}
+                            style={{
+                              height: BOARD_ROW_HEIGHT,
+                              flexDirection: 'row',
+                              backgroundColor: idx % 2 === 1 ? '#FAFBFD' : '#FFFFFF',
+                              borderBottomWidth: idx === Math.min(rosterLimit, filteredRoster.length) - 1 ? 0 : 1,
+                              borderBottomColor: '#F1F5F9',
+                            }}
+                          >
+                            {prev6Days.map((d) => {
+                              const rec = inner?.get(d.iso);
+                              const meta = rec ? STATUS_META[rec.status] : null;
+                              return (
+                                <View
+                                  key={d.iso}
+                                  style={{
+                                    flex: 1,
+                                    minWidth: 33,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    backgroundColor: d.holidayTitle
+                                      ? '#FAF5FF'
+                                      : d.isSunday
+                                      ? '#F8FAFC'
+                                      : 'transparent',
+                                  }}
+                                >
+                                  {meta ? (
+                                    <View
+                                      style={{
+                                        width: 24,
+                                        height: 24,
+                                        borderRadius: 7,
+                                        backgroundColor: meta.bg,
+                                        borderWidth: 1,
+                                        borderColor: meta.border,
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                      }}
+                                    >
+                                      <Text style={{ fontSize: 9, fontWeight: '800', color: meta.text }}>
+                                        {meta.short}
+                                      </Text>
+                                    </View>
+                                  ) : d.holidayTitle ? (
+                                    <Text style={{ fontSize: 8, fontWeight: '800', color: '#7C3AED' }}>
+                                      HOL
+                                    </Text>
+                                  ) : d.isSunday ? (
+                                    <Text style={{ fontSize: 8, fontWeight: '700', color: '#94A3B8' }}>
+                                      OFF
+                                    </Text>
+                                  ) : (
+                                    <Text style={{ fontSize: 11, fontWeight: '600', color: '#CBD5E1' }}>
+                                      ·
+                                    </Text>
+                                  )}
+                                </View>
+                              );
+                            })}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </ScrollView>
+
+                  {/* Pinned Right: Current / Selected Date Column */}
+                  <View
+                    style={{
+                      width: 56,
+                      borderLeftWidth: 1.5,
+                      borderLeftColor: '#93C5FD',
+                      backgroundColor: '#F4F9FF',
+                    }}
+                  >
+                    <View
+                      style={{
+                        height: BOARD_HEADER_HEIGHT,
+                        backgroundColor: '#E8F0FE',
+                        borderBottomWidth: 1,
+                        borderBottomColor: '#93C5FD',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ fontSize: 8, fontWeight: '800', color: '#002776' }}>
+                        {selectedDayCol.iso === todayIsoDate()
+                          ? 'TODAY'
+                          : selectedDayCol.weekdayShort.toUpperCase()}
+                      </Text>
+                      <Text style={{ fontSize: 12, fontWeight: '900', color: '#002776' }}>
+                        {selectedDayCol.dayNum}
+                      </Text>
+                    </View>
+
+                    {filteredRoster.slice(0, rosterLimit).map((enr, idx) => {
+                      const current = getStatusForEnrollment(enr.id);
+                      const meta = STATUS_META[current];
+                      const hasLocalEdit = marksMap[enr.id] !== undefined;
+                      const isSaved = Boolean(historyByEnrollment.get(enr.id)?.has(date));
+                      return (
+                        <View
+                          key={enr.id}
+                          style={{
+                            height: BOARD_ROW_HEIGHT,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: idx % 2 === 1 ? '#EDF4FF' : '#F4F9FF',
+                            borderBottomWidth: idx === Math.min(rosterLimit, filteredRoster.length) - 1 ? 0 : 1,
+                            borderBottomColor: '#DBEAFE',
+                          }}
+                        >
+                          {selectedDateStatus.isBlocked ? (
+                            <View
+                              style={{
+                                width: 40,
+                                height: 30,
+                                borderRadius: 8,
+                                backgroundColor: selectedDateStatus.holiday ? '#F5F3FF' : '#E2E8F0',
+                                borderWidth: 1,
+                                borderColor: selectedDateStatus.holiday ? '#C4B5FD' : '#CBD5E1',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 9,
+                                  fontWeight: '800',
+                                  color: selectedDateStatus.holiday ? '#6D28D9' : '#64748B',
+                                }}
+                              >
+                                {selectedDateStatus.holiday ? 'HOL' : 'OFF'}
+                              </Text>
+                            </View>
+                          ) : (
+                            <TouchableOpacity
+                              activeOpacity={0.72}
+                              onPress={() => cycleEnrollmentStatus(enr.id)}
+                              onLongPress={() => setPickerStudent(enr)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Mark ${enr.students?.first_name ?? 'student'} as ${meta.label}`}
+                              style={{
+                                width: 40,
+                                height: 32,
+                                borderRadius: 9,
+                                backgroundColor: meta.bg,
+                                borderWidth: hasLocalEdit ? 2 : 1.5,
+                                borderColor: meta.border,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Text style={{ fontSize: 11, fontWeight: '900', color: meta.text }}>
+                                {meta.short}
+                              </Text>
+                              {isSaved && !hasLocalEdit ? (
+                                <View
+                                  style={{
+                                    position: 'absolute',
+                                    top: 2,
+                                    right: 2,
+                                    width: 5,
+                                    height: 5,
+                                    borderRadius: 3,
+                                    backgroundColor: meta.border,
+                                  }}
+                                />
+                              ) : null}
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              </View>
+
+              {/* Compact Legend */}
+              <View className="mt-2.5 mb-2 flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1">
+                {STATUS_OPTIONS.map((st) => {
+                  const meta = STATUS_META[st];
+                  return (
+                    <View key={st} className="flex-row items-center">
+                      <View
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 3,
+                          backgroundColor: meta.bg,
+                          borderWidth: 1,
+                          borderColor: meta.border,
+                        }}
+                      />
+                      <Text className="ml-1 text-[9px] font-semibold text-slate-600">
+                        {meta.short}: {meta.label}
+                      </Text>
+                    </View>
+                  );
+                })}
+                <Text className="text-[9px] font-semibold text-purple-700">HOL: Holiday</Text>
+                <Text className="text-[9px] font-semibold text-slate-500">OFF: Sun</Text>
+              </View>
+
+              <LoadMoreBar
+                shown={Math.min(rosterLimit, filteredRoster.length)}
+                total={filteredRoster.length}
+                hasMore={rosterLimit < filteredRoster.length}
+                onLoadMore={() => setRosterLimit((n) => n + PAGE_SIZE)}
+                label="students"
+              />
+            </>
           ) : (
             <>
               {filteredRoster.slice(0, rosterLimit).map((enr) => {
-                const current = marksMap[enr.id] ?? 'present';
+                const current = getStatusForEnrollment(enr.id);
+                const inner = historyByEnrollment.get(enr.id);
                 return (
                   <Card key={enr.id} className="mb-2.5 p-3">
                     <View className="mb-2 flex-row items-center justify-between">
@@ -684,23 +1394,71 @@ export default function AttendanceScreen() {
                           {enr.sections?.name ? `Sec ${enr.sections.name}` : 'No Section'}
                         </Text>
                       </View>
-                      <Text className="text-xs font-medium text-slate-500">
-                        Roll #{enr.roll_number ?? '—'}
-                      </Text>
+                      <View className="items-end">
+                        <Text className="text-xs font-medium text-slate-500">
+                          Roll #{enr.roll_number ?? '—'}
+                        </Text>
+                        <View className="mt-1 flex-row gap-1">
+                          {prev6Days.map((d) => {
+                            const rec = inner?.get(d.iso);
+                            const m = rec ? STATUS_META[rec.status] : null;
+                            return (
+                              <View
+                                key={d.iso}
+                                style={{
+                                  width: 14,
+                                  height: 14,
+                                  borderRadius: 4,
+                                  backgroundColor: m
+                                    ? m.bg
+                                    : d.holidayTitle
+                                    ? '#F5F3FF'
+                                    : d.isSunday
+                                    ? '#F1F5F9'
+                                    : '#F8FAFC',
+                                  borderWidth: 1,
+                                  borderColor: m ? m.border : '#E2E8F0',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 7,
+                                    fontWeight: '800',
+                                    color: m ? m.text : '#94A3B8',
+                                  }}
+                                >
+                                  {m ? m.short.slice(0, 1) : d.holidayTitle ? 'H' : d.isSunday ? 'O' : '·'}
+                                </Text>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      </View>
                     </View>
                     <View className="flex-row flex-wrap gap-1.5" style={{ opacity: selectedDateStatus.isBlocked ? 0.5 : 1 }}>
                       {STATUS_OPTIONS.map((st) => {
                         const picked = current === st;
+                        const m = STATUS_META[st];
                         return (
                           <TouchableOpacity
                             key={st}
                             disabled={selectedDateStatus.isBlocked}
-                            onPress={() => setMarksMap((m) => ({ ...m, [enr.id]: st }))}
+                            onPress={() => setMarksMap((prev) => ({ ...prev, [enr.id]: st }))}
+                            style={
+                              picked
+                                ? { backgroundColor: m.bg, borderColor: m.border }
+                                : undefined
+                            }
                             className={`rounded-lg border px-2.5 py-1 ${
-                              picked ? 'border-indigo-700 bg-indigo-50' : 'border-slate-200 bg-white'
+                              picked ? '' : 'border-slate-200 bg-white'
                             }`}
                           >
-                            <Text className={`text-[11px] font-semibold ${picked ? 'text-indigo-800' : 'text-slate-600'}`}>
+                            <Text
+                              style={picked ? { color: m.text } : undefined}
+                              className={`text-[11px] font-semibold ${picked ? '' : 'text-slate-600'}`}
+                            >
                               {titleCaseStatus(st)}
                             </Text>
                           </TouchableOpacity>
@@ -829,16 +1587,20 @@ export default function AttendanceScreen() {
             monthlySearch,
             (v) => { setMonthlySearch(v); setMonthlyLimit(PAGE_SIZE); },
             'Search student name or admission #...',
-            {
-              count: activeMonthlyFilterCount,
-              onPress: () => {
-                setDraftMonthlySection(monthlySectionFilter);
-                setMonthlyFilterOpen(true);
-              },
-            }
+            isTeacher
+              ? undefined
+              : {
+                  count: activeMonthlyFilterCount,
+                  onPress: () => {
+                    setDraftMonthlySection(monthlySectionFilter);
+                    setMonthlyFilterOpen(true);
+                  },
+                }
           )}
 
-          {monthlySectionFilter !== 'all' ? (
+          {isTeacher ? (
+            renderTeacherUnitSelector()
+          ) : monthlySectionFilter !== 'all' ? (
             <View className="mb-3 flex-row items-center gap-1.5">
               <TouchableOpacity
                 onPress={() => setMonthlySectionFilter('all')}
@@ -852,7 +1614,24 @@ export default function AttendanceScreen() {
             </View>
           ) : null}
 
-          {monthlyQ.isLoading ? (
+          {isTeacher && teacherDashQ.isLoading ? (
+            <LoadingState message="Loading your assigned classes..." />
+          ) : isTeacher && teacherDashQ.error ? (
+            <ErrorState message={getErrorMessage(teacherDashQ.error)} onRetry={() => void teacherDashQ.refetch()} />
+          ) : isTeacher && assignedUnits.length === 0 ? (
+            <EmptyState
+              title={
+                (teacherDashQ.data?.assigned_class_labels ?? []).length > 0
+                  ? 'Assigned class list unavailable'
+                  : 'No class assigned yet'
+              }
+              description={
+                (teacherDashQ.data?.assigned_class_labels ?? []).length > 0
+                  ? 'Please apply the latest database migration (0017) to load your assigned class & section summary.'
+                  : 'Ask your administrator to assign a class and section to your teacher profile.'
+              }
+            />
+          ) : monthlyQ.isLoading ? (
             <LoadingState />
           ) : monthlyQ.error ? (
             <ErrorState message={getErrorMessage(monthlyQ.error)} onRetry={() => void monthlyQ.refetch()} />
@@ -1213,173 +1992,325 @@ export default function AttendanceScreen() {
         ) : null}
       </BottomDrawer>
 
-      {/* MARK FILTER BOTTOM DRAWER (Class + All / No Section / Sections) */}
+      {/* STUDENT QUICK STATUS PICKER DRAWER (Last 7 days + direct status select) */}
       <BottomDrawer
-        visible={filterOpen}
-        title="Filter Attendance"
-        subtitle="Select class and section scope"
-        onClose={() => setFilterOpen(false)}
+        visible={Boolean(pickerStudent)}
+        title={
+          pickerStudent
+            ? `${pickerStudent.students?.first_name ?? ''} ${pickerStudent.students?.last_name ?? ''}`.trim()
+            : 'Mark Attendance'
+        }
+        subtitle={
+          pickerStudent
+            ? `Roll #${pickerStudent.roll_number ?? '—'} · ${
+                pickerStudent.sections?.name ? `Sec ${pickerStudent.sections.name}` : 'No Section'
+              } · ${formatDate(date)}`
+            : undefined
+        }
+        onClose={() => setPickerStudent(null)}
         footer={
-          <View className="flex-row gap-2">
-            <View className="flex-1">
-              <Button
-                label="Reset"
-                variant="secondary"
-                size="sm"
-                onPress={resetMarkFilters}
-              />
-            </View>
-            <View className="flex-1">
-              <Button
-                label="Apply Filters"
-                size="sm"
-                onPress={applyMarkFilters}
-              />
-            </View>
-          </View>
+          <Button
+            label="Done"
+            variant="secondary"
+            size="sm"
+            onPress={() => setPickerStudent(null)}
+          />
         }
       >
-        <Text className="mb-1.5 text-xs font-semibold text-slate-600">Class</Text>
-        <View className="mb-4 flex-row flex-wrap gap-2">
-          {(classesQ.data ?? []).map((cls) => {
-            const active = cls.id === draftClassObj?.id;
-            return (
-              <TouchableOpacity
-                key={cls.id}
-                onPress={() => {
-                  setDraftClassId(cls.id);
-                  setDraftSectionFilter('all');
-                }}
-                className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
-                  active ? 'border-indigo-700 bg-indigo-700' : 'border-slate-200 bg-white'
-                }`}
-              >
-                {active ? <Check size={12} color="#FFFFFF" style={{ marginRight: 4 }} /> : null}
-                <Text className={`text-xs font-semibold ${active ? 'text-white' : 'text-slate-700'}`}>
-                  {cls.name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        {pickerStudent ? (() => {
+          const inner = historyByEnrollment.get(pickerStudent.id);
+          const current = getStatusForEnrollment(pickerStudent.id);
+          const savedToday = inner?.get(date);
+          return (
+            <>
+              <Text className="mb-1.5 text-xs font-semibold text-slate-600">Last 7 Days</Text>
+              <View className="mb-4 flex-row justify-between gap-1">
+                {last7Days.map((d) => {
+                  const rec = d.isSelected ? undefined : inner?.get(d.iso);
+                  const activeStatus = d.isSelected && !selectedDateStatus.isBlocked ? current : rec?.status;
+                  const meta = activeStatus ? STATUS_META[activeStatus] : null;
+                  return (
+                    <View
+                      key={d.iso}
+                      style={{
+                        flex: 1,
+                        alignItems: 'center',
+                        paddingVertical: 6,
+                        borderRadius: 10,
+                        borderWidth: d.isSelected ? 1.5 : 1,
+                        borderColor: d.isSelected
+                          ? '#002776'
+                          : meta
+                          ? meta.border
+                          : d.holidayTitle
+                          ? '#C4B5FD'
+                          : '#E2E8F0',
+                        backgroundColor: meta
+                          ? meta.bg
+                          : d.holidayTitle
+                          ? '#F5F3FF'
+                          : d.isSunday
+                          ? '#F1F5F9'
+                          : '#F8FAFC',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 8,
+                          fontWeight: '700',
+                          color: d.isSelected ? '#002776' : '#64748B',
+                        }}
+                      >
+                        {d.weekdayShort.slice(0, 2)}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '800',
+                          color: meta ? meta.text : d.holidayTitle ? '#6D28D9' : '#334155',
+                        }}
+                      >
+                        {d.dayNum}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 8,
+                          fontWeight: '800',
+                          color: meta ? meta.text : d.holidayTitle ? '#6D28D9' : '#94A3B8',
+                          marginTop: 1,
+                        }}
+                      >
+                        {meta ? meta.short : d.holidayTitle ? 'HOL' : d.isSunday ? 'OFF' : '—'}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
 
-        <Text className="mb-1.5 text-xs font-semibold text-slate-600">Section</Text>
-        <View className="mb-2 flex-row flex-wrap gap-2">
-          <TouchableOpacity
-            onPress={() => setDraftSectionFilter('all')}
-            className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
-              draftSectionFilter === 'all' ? 'border-indigo-700 bg-indigo-700' : 'border-slate-200 bg-white'
-            }`}
-          >
-            {draftSectionFilter === 'all' ? <Check size={12} color="#FFFFFF" style={{ marginRight: 4 }} /> : null}
-            <Text className={`text-xs font-semibold ${draftSectionFilter === 'all' ? 'text-white' : 'text-slate-700'}`}>
-              All
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setDraftSectionFilter('none')}
-            className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
-              draftSectionFilter === 'none' ? 'border-teal-700 bg-teal-50' : 'border-slate-200 bg-white'
-            }`}
-          >
-            {draftSectionFilter === 'none' ? <Check size={12} color="#0F766E" style={{ marginRight: 4 }} /> : null}
-            <Text className={`text-xs font-semibold ${draftSectionFilter === 'none' ? 'text-teal-800' : 'text-slate-700'}`}>
-              No Section
-            </Text>
-          </TouchableOpacity>
-          {draftClassSections.map((sec) => {
-            const active = draftSectionFilter === sec.id;
-            return (
-              <TouchableOpacity
-                key={sec.id}
-                onPress={() => setDraftSectionFilter(sec.id)}
-                className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
-                  active ? 'border-teal-700 bg-teal-50' : 'border-slate-200 bg-white'
-                }`}
-              >
-                {active ? <Check size={12} color="#0F766E" style={{ marginRight: 4 }} /> : null}
-                <Text className={`text-xs font-semibold ${active ? 'text-teal-800' : 'text-slate-700'}`}>
-                  Sec {sec.name}
+              <Text className="mb-1.5 text-xs font-semibold text-slate-600">
+                Mark for {formatDate(date)}
+              </Text>
+              {selectedDateStatus.isBlocked ? (
+                <View className="mb-2 rounded-xl border border-slate-200 bg-slate-100 p-3">
+                  <Text className="text-xs font-semibold text-slate-600">
+                    {selectedDateStatus.holiday
+                      ? `Holiday: ${selectedDateStatus.holiday.title}`
+                      : 'Weekly off day (Sunday)'}{' '}
+                    — marking disabled.
+                  </Text>
+                </View>
+              ) : (
+                <View className="mb-2 flex-row flex-wrap gap-2">
+                  {STATUS_OPTIONS.map((st) => {
+                    const meta = STATUS_META[st];
+                    const picked = current === st;
+                    return (
+                      <TouchableOpacity
+                        key={st}
+                        activeOpacity={0.78}
+                        onPress={() => {
+                          setMarksMap((m) => ({ ...m, [pickerStudent.id]: st }));
+                          setPickerStudent(null);
+                        }}
+                        style={{
+                          backgroundColor: picked ? meta.bg : '#FFFFFF',
+                          borderColor: picked ? meta.border : '#CBD5E1',
+                          borderWidth: picked ? 2 : 1,
+                        }}
+                        className="min-h-[40px] flex-row items-center rounded-xl px-3.5 py-2"
+                      >
+                        <Text
+                          style={{ color: picked ? meta.text : '#334155' }}
+                          className="text-xs font-bold"
+                        >
+                          {meta.short} · {meta.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+
+              {savedToday?.remarks ? (
+                <Text className="mt-2 text-[11px] text-slate-500">
+                  Saved remark: {savedToday.remarks}
                 </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+              ) : null}
+            </>
+          );
+        })() : null}
       </BottomDrawer>
 
-      {/* MONTHLY FILTER BOTTOM DRAWER (All / No Section / Sections) */}
-      <BottomDrawer
-        visible={monthlyFilterOpen}
-        title="Filter Monthly Report"
-        subtitle="Filter attendance summary by section"
-        onClose={() => setMonthlyFilterOpen(false)}
-        footer={
-          <View className="flex-row gap-2">
-            <View className="flex-1">
-              <Button
-                label="Reset"
-                variant="secondary"
-                size="sm"
+      {/* MARK & MONTHLY FILTER BOTTOM DRAWERS (Admin / Principal only — hidden for teachers) */}
+      {!isTeacher ? (
+        <>
+          <BottomDrawer
+            visible={filterOpen}
+            title="Filter Attendance"
+            subtitle="Select class and section scope"
+            onClose={() => setFilterOpen(false)}
+            footer={
+              <View className="flex-row gap-2">
+                <View className="flex-1">
+                  <Button
+                    label="Reset"
+                    variant="secondary"
+                    size="sm"
+                    onPress={resetMarkFilters}
+                  />
+                </View>
+                <View className="flex-1">
+                  <Button
+                    label="Apply Filters"
+                    size="sm"
+                    onPress={applyMarkFilters}
+                  />
+                </View>
+              </View>
+            }
+          >
+            <Text className="mb-1.5 text-xs font-semibold text-slate-600">Class</Text>
+            <View className="mb-4 flex-row flex-wrap gap-2">
+              {(classesQ.data ?? []).map((cls) => {
+                const active = cls.id === draftClassObj?.id;
+                return (
+                  <TouchableOpacity
+                    key={cls.id}
+                    onPress={() => {
+                      setDraftClassId(cls.id);
+                      setDraftSectionFilter('all');
+                    }}
+                    className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
+                      active ? 'border-indigo-700 bg-indigo-700' : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    {active ? <Check size={12} color="#FFFFFF" style={{ marginRight: 4 }} /> : null}
+                    <Text className={`text-xs font-semibold ${active ? 'text-white' : 'text-slate-700'}`}>
+                      {cls.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text className="mb-1.5 text-xs font-semibold text-slate-600">Section</Text>
+            <View className="mb-2 flex-row flex-wrap gap-2">
+              <TouchableOpacity
+                onPress={() => setDraftSectionFilter('all')}
+                className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
+                  draftSectionFilter === 'all' ? 'border-indigo-700 bg-indigo-700' : 'border-slate-200 bg-white'
+                }`}
+              >
+                {draftSectionFilter === 'all' ? <Check size={12} color="#FFFFFF" style={{ marginRight: 4 }} /> : null}
+                <Text className={`text-xs font-semibold ${draftSectionFilter === 'all' ? 'text-white' : 'text-slate-700'}`}>
+                  All
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setDraftSectionFilter('none')}
+                className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
+                  draftSectionFilter === 'none' ? 'border-teal-700 bg-teal-50' : 'border-slate-200 bg-white'
+                }`}
+              >
+                {draftSectionFilter === 'none' ? <Check size={12} color="#0F766E" style={{ marginRight: 4 }} /> : null}
+                <Text className={`text-xs font-semibold ${draftSectionFilter === 'none' ? 'text-teal-800' : 'text-slate-700'}`}>
+                  No Section
+                </Text>
+              </TouchableOpacity>
+              {draftClassSections.map((sec) => {
+                const active = draftSectionFilter === sec.id;
+                return (
+                  <TouchableOpacity
+                    key={sec.id}
+                    onPress={() => setDraftSectionFilter(sec.id)}
+                    className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
+                      active ? 'border-teal-700 bg-teal-50' : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    {active ? <Check size={12} color="#0F766E" style={{ marginRight: 4 }} /> : null}
+                    <Text className={`text-xs font-semibold ${active ? 'text-teal-800' : 'text-slate-700'}`}>
+                      Sec {sec.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </BottomDrawer>
+
+          <BottomDrawer
+            visible={monthlyFilterOpen}
+            title="Filter Monthly Report"
+            subtitle="Filter attendance summary by section"
+            onClose={() => setMonthlyFilterOpen(false)}
+            footer={
+              <View className="flex-row gap-2">
+                <View className="flex-1">
+                  <Button
+                    label="Reset"
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => setDraftMonthlySection('all')}
+                  />
+                </View>
+                <View className="flex-1">
+                  <Button
+                    label="Apply Filters"
+                    size="sm"
+                    onPress={() => {
+                      setMonthlySectionFilter(draftMonthlySection);
+                      setMonthlyLimit(PAGE_SIZE);
+                      setMonthlyFilterOpen(false);
+                    }}
+                  />
+                </View>
+              </View>
+            }
+          >
+            <Text className="mb-1.5 text-xs font-semibold text-slate-600">Section</Text>
+            <View className="mb-2 flex-row flex-wrap gap-2">
+              <TouchableOpacity
                 onPress={() => setDraftMonthlySection('all')}
-              />
-            </View>
-            <View className="flex-1">
-              <Button
-                label="Apply Filters"
-                size="sm"
-                onPress={() => {
-                  setMonthlySectionFilter(draftMonthlySection);
-                  setMonthlyLimit(PAGE_SIZE);
-                  setMonthlyFilterOpen(false);
-                }}
-              />
-            </View>
-          </View>
-        }
-      >
-        <Text className="mb-1.5 text-xs font-semibold text-slate-600">Section</Text>
-        <View className="mb-2 flex-row flex-wrap gap-2">
-          <TouchableOpacity
-            onPress={() => setDraftMonthlySection('all')}
-            className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
-              draftMonthlySection === 'all' ? 'border-indigo-700 bg-indigo-700' : 'border-slate-200 bg-white'
-            }`}
-          >
-            {draftMonthlySection === 'all' ? <Check size={12} color="#FFFFFF" style={{ marginRight: 4 }} /> : null}
-            <Text className={`text-xs font-semibold ${draftMonthlySection === 'all' ? 'text-white' : 'text-slate-700'}`}>
-              All
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setDraftMonthlySection('none')}
-            className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
-              draftMonthlySection === 'none' ? 'border-teal-700 bg-teal-50' : 'border-slate-200 bg-white'
-            }`}
-          >
-            {draftMonthlySection === 'none' ? <Check size={12} color="#0F766E" style={{ marginRight: 4 }} /> : null}
-            <Text className={`text-xs font-semibold ${draftMonthlySection === 'none' ? 'text-teal-800' : 'text-slate-700'}`}>
-              No Section
-            </Text>
-          </TouchableOpacity>
-          {(sectionsQ.data ?? []).map((sec) => {
-            const active = draftMonthlySection === sec.id;
-            return (
-              <TouchableOpacity
-                key={sec.id}
-                onPress={() => setDraftMonthlySection(sec.id)}
                 className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
-                  active ? 'border-teal-700 bg-teal-50' : 'border-slate-200 bg-white'
+                  draftMonthlySection === 'all' ? 'border-indigo-700 bg-indigo-700' : 'border-slate-200 bg-white'
                 }`}
               >
-                {active ? <Check size={12} color="#0F766E" style={{ marginRight: 4 }} /> : null}
-                <Text className={`text-xs font-semibold ${active ? 'text-teal-800' : 'text-slate-700'}`}>
-                  {sec.classes?.name}-{sec.name}
+                {draftMonthlySection === 'all' ? <Check size={12} color="#FFFFFF" style={{ marginRight: 4 }} /> : null}
+                <Text className={`text-xs font-semibold ${draftMonthlySection === 'all' ? 'text-white' : 'text-slate-700'}`}>
+                  All
                 </Text>
               </TouchableOpacity>
-            );
-          })}
-        </View>
-      </BottomDrawer>
+              <TouchableOpacity
+                onPress={() => setDraftMonthlySection('none')}
+                className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
+                  draftMonthlySection === 'none' ? 'border-teal-700 bg-teal-50' : 'border-slate-200 bg-white'
+                }`}
+              >
+                {draftMonthlySection === 'none' ? <Check size={12} color="#0F766E" style={{ marginRight: 4 }} /> : null}
+                <Text className={`text-xs font-semibold ${draftMonthlySection === 'none' ? 'text-teal-800' : 'text-slate-700'}`}>
+                  No Section
+                </Text>
+              </TouchableOpacity>
+              {(sectionsQ.data ?? []).map((sec) => {
+                const active = draftMonthlySection === sec.id;
+                return (
+                  <TouchableOpacity
+                    key={sec.id}
+                    onPress={() => setDraftMonthlySection(sec.id)}
+                    className={`min-h-[34px] flex-row items-center rounded-xl border px-3 py-1.5 ${
+                      active ? 'border-teal-700 bg-teal-50' : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    {active ? <Check size={12} color="#0F766E" style={{ marginRight: 4 }} /> : null}
+                    <Text className={`text-xs font-semibold ${active ? 'text-teal-800' : 'text-slate-700'}`}>
+                      {sec.classes?.name}-{sec.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </BottomDrawer>
+        </>
+      ) : null}
     </Screen>
   );
 }

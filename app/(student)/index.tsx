@@ -17,6 +17,7 @@ import {
 import {
   attendanceService,
   dashboardService,
+  homeworkService,
   schoolService,
   studentsService,
   timetableService,
@@ -88,6 +89,26 @@ export default function StudentDashboardScreen() {
     enabled: Boolean(studentId),
     queryFn: () => attendanceService.getStudentMonthlyDates(studentId!, currentYear, currentMonth),
   });
+
+  const homeworkQ = useQuery({
+    queryKey: ['homework'],
+    enabled: Boolean(studentId),
+    queryFn: () => homeworkService.list(),
+    staleTime: 0,
+  });
+
+  const mySubsQ = useQuery({
+    queryKey: ['homework-my-submissions', studentId],
+    enabled: Boolean(studentId),
+    queryFn: () => homeworkService.getMySubmissions(studentId!),
+    staleTime: 0,
+  });
+
+  const pendingHomeworkCount = useMemo(() => {
+    if (!homeworkQ.data) return data?.pending_homework ?? 0;
+    const submittedIds = new Set((mySubsQ.data ?? []).map((s) => s.homework_id));
+    return homeworkQ.data.filter((h) => !submittedIds.has(h.id)).length;
+  }, [homeworkQ.data, mySubsQ.data, data?.pending_homework]);
 
   const holidaysQ = useQuery({
     queryKey: ['holidays'],
@@ -288,7 +309,7 @@ export default function StudentDashboardScreen() {
               {
                 key: 'homework',
                 label: 'Pending Homework',
-                value: data?.pending_homework ?? 0,
+                value: pendingHomeworkCount,
                 hint: 'View tasks',
                 bg: '#F5F3FF',
                 border: '#DDD6FE',

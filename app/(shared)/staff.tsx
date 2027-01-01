@@ -690,10 +690,11 @@ export default function StaffScreen() {
   );
 
   return (
-    <Screen edges={['bottom', 'left', 'right']}>
-      {/* Top Segmented Tabs with automatic left/right overflow arrows */}
-      <ScrollableTabBar tabs={tabs} activeKey={tab} onSelect={setTab} />
-
+    <Screen
+      edges={['bottom', 'left', 'right']}
+      scroll={tab !== 'attendance'}
+      stickyHeader={<ScrollableTabBar tabs={tabs} activeKey={tab} onSelect={setTab} />}
+    >
       {/* STAFF ATTENDANCE TAB */}
       {tab === 'attendance' ? (
         <StaffAttendanceTab

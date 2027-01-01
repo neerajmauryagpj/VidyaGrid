@@ -324,6 +324,7 @@ export interface HomeworkItem {
   sections?: { name: string };
   subjects?: { name: string };
   staff?: { name: string };
+  submission_count?: number;
 }
 
 export interface LearningMaterial {

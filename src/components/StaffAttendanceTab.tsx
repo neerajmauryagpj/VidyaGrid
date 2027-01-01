@@ -1,15 +1,30 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarDays, Check, CheckCheck, ChevronRight, Clock, Save, Search, SlidersHorizontal, X } from 'lucide-react-native';
 import {
+  AlertTriangle,
+  CalendarDays,
+  Check,
+  ChevronRight,
+  Clock,
+  CloudUpload,
+  LayoutGrid,
+  List,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react-native';
+import {
+  schoolService,
   staffService,
   type ApprovedLeaveOnDate,
   type StaffAttendanceRow,
   type StaffAttendanceStatus,
 } from '@/services/api';
 import type { StaffMember } from '@/types/database';
+import { THEME_COLORS } from '@/constants';
 import { formatDate, getErrorMessage, titleCaseStatus, todayIsoDate } from '@/utils/format';
+import { toIsoWeekday } from '@/utils/attendanceStats';
 import {
   Badge,
   Button,
@@ -25,23 +40,42 @@ import { BottomDrawer, LoadMoreBar, RowActions } from '@/components/BottomDrawer
 import { DatePickerField, TimePickerField } from '@/components/DateTimePickerField';
 import { PersonAvatar } from '@/components/PersonSelectField';
 import { useAppToast } from '@/hooks/useAppToast';
+import { useAutoCheckoutSync } from '@/hooks/useAutoCheckoutSync';
 
-const PAGE_SIZE = 15;
+const PAGE_SIZE = 20;
+const BOARD_ROW_HEIGHT = 54;
+const BOARD_HEADER_HEIGHT = 44;
+const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-const STATUS_OPTIONS: Array<{
+type StatusMetaEntry = {
   key: StaffAttendanceStatus;
   short: string;
   label: string;
   activeBg: string;
   activeBorder: string;
   activeText: string;
-}> = [
-  { key: 'present', short: 'P', label: 'Present', activeBg: '#DCFCE7', activeBorder: '#16A34A', activeText: '#15803D' },
-  { key: 'absent', short: 'A', label: 'Absent', activeBg: '#FEE2E2', activeBorder: '#DC2626', activeText: '#B91C1C' },
-  { key: 'late', short: 'L', label: 'Late', activeBg: '#FEF3C7', activeBorder: '#D97706', activeText: '#B45309' },
-  { key: 'half_day', short: 'HD', label: 'Half Day', activeBg: '#E0F2FE', activeBorder: '#0284C7', activeText: '#0369A1' },
-  { key: 'leave', short: 'LV', label: 'Leave', activeBg: '#EFF4FF', activeBorder: '#002776', activeText: '#001F5E' },
-];
+};
+
+// Keep metadata for all statuses so historical records render properly
+const STATUS_META: Record<StaffAttendanceStatus, StatusMetaEntry> = {
+  present: { key: 'present', short: 'P', label: 'Present', activeBg: '#DCFCE7', activeBorder: '#16A34A', activeText: '#15803D' },
+  absent: { key: 'absent', short: 'A', label: 'Absent', activeBg: '#FEE2E2', activeBorder: '#DC2626', activeText: '#B91C1C' },
+  late: { key: 'late', short: 'L', label: 'Late', activeBg: '#FEF3C7', activeBorder: '#D97706', activeText: '#B45309' },
+  half_day: { key: 'half_day', short: 'HD', label: 'Half Day', activeBg: '#E0F2FE', activeBorder: '#0284C7', activeText: '#0369A1' },
+  leave: { key: 'leave', short: 'LV', label: 'Leave', activeBg: '#EFF4FF', activeBorder: '#002776', activeText: '#001F5E' },
+};
+
+// Only 2 editable states: Present & Absent (defaults to Absent when unmarked)
+const MARK_OPTIONS: StatusMetaEntry[] = [STATUS_META.present, STATUS_META.absent];
+
+const CYCLE_NEXT: Record<StaffAttendanceStatus, StaffAttendanceStatus> = {
+  absent: 'present',
+  present: 'absent',
+  leave: 'present',
+  late: 'present',
+  half_day: 'present',
+};
 
 type DraftEntry = {
   status: StaffAttendanceStatus;
@@ -49,6 +83,20 @@ type DraftEntry = {
   check_out: string; // HH:MM
   remarks: string;
   existingId?: string;
+};
+
+const parseIsoDate = (iso: string): Date => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+};
+
+const formatIsoLocal = (dt: Date): string =>
+  `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+
+const addDaysIso = (iso: string, delta: number): string => {
+  const dt = parseIsoDate(iso);
+  dt.setDate(dt.getDate() + delta);
+  return formatIsoLocal(dt);
 };
 
 function isoToHHMM(iso?: string | null): string {
@@ -89,8 +137,6 @@ function getMonthBounds(isoDate: string): {
   return { year: y, month: m, daysInMonth, firstWeekday, start, end, label };
 }
 
-const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
 export function StaffAttendanceTab({
   staffList,
   schoolId,
@@ -104,14 +150,18 @@ export function StaffAttendanceTab({
 }) {
   const qc = useQueryClient();
   const appToast = useAppToast();
+  useAutoCheckoutSync(true);
+  const historyScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const [mode, setMode] = useState<'daily' | 'monthly'>('daily');
+  const [viewMode, setViewMode] = useState<'board' | 'cards'>('board');
   const [date, setDate] = useState(todayIsoDate());
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [drafts, setDrafts] = useState<Record<string, DraftEntry>>({});
   const [dirtyIds, setDirtyIds] = useState<Record<string, boolean>>({});
   const [overriddenLeaveIds, setOverriddenLeaveIds] = useState<Record<string, boolean>>({});
+  const [refreshing, setRefreshing] = useState(false);
 
   // Compact Filter Bottom Drawer state
   type StaffStatusFilter = 'all' | 'on_leave' | 'unmarked' | StaffAttendanceStatus;
@@ -121,7 +171,7 @@ export function StaffAttendanceTab({
   const [draftStatus, setDraftStatus] = useState<StaffStatusFilter>('all');
   const [draftDept, setDraftDept] = useState<string>('all');
 
-  // Confirmation alert when trying to mark a staff member on approved leave as Present
+  // Confirmation alert when trying to override approved leave
   const [leaveAlertTarget, setLeaveAlertTarget] = useState<{
     staff: StaffMember;
     leave: ApprovedLeaveOnDate;
@@ -129,11 +179,11 @@ export function StaffAttendanceTab({
     source: 'card' | 'drawer';
   } | null>(null);
 
-  // Detail drawer for check-in / check-out / remarks
+  // Detail drawer for quick status / check-in / check-out / remarks
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
   const [detailErr, setDetailErr] = useState<string | null>(null);
   const [detailForm, setDetailForm] = useState<DraftEntry>({
-    status: 'present',
+    status: 'absent',
     check_in: '',
     check_out: '',
     remarks: '',
@@ -146,9 +196,55 @@ export function StaffAttendanceTab({
 
   const monthBounds = useMemo(() => getMonthBounds(date), [date]);
 
+  const holidaysQ = useQuery({
+    queryKey: ['holidays'],
+    queryFn: () => schoolService.getHolidays(),
+  });
+
+  // 7-day window ending on selected `date` (6 previous days + selected day)
+  const last7Days = useMemo(() => {
+    const items: Array<{
+      iso: string;
+      dayNum: number;
+      weekdayShort: string;
+      isSunday: boolean;
+      holidayTitle: string | null;
+      isSelected: boolean;
+    }> = [];
+    for (let offset = -6; offset <= 0; offset++) {
+      const iso = addDaysIso(date, offset);
+      const dt = parseIsoDate(iso);
+      const holiday =
+        (holidaysQ.data ?? []).find(
+          (h) => h.holiday_date <= iso && (h.end_date ?? h.holiday_date) >= iso
+        ) ?? null;
+      items.push({
+        iso,
+        dayNum: dt.getDate(),
+        weekdayShort: WEEKDAY_SHORT[dt.getDay()],
+        isSunday: toIsoWeekday(dt.getDay()) === 7,
+        holidayTitle: holiday?.title ?? null,
+        isSelected: offset === 0,
+      });
+    }
+    return items;
+  }, [date, holidaysQ.data]);
+
+  const prev6Days = useMemo(() => last7Days.slice(0, 6), [last7Days]);
+  const selectedDayCol = last7Days[6];
+  const historyStartDate = last7Days[0].iso;
+
   const dailyQ = useQuery({
     queryKey: ['staff-attendance', date],
     queryFn: () => staffService.getAttendance(date),
+    enabled: mode === 'daily',
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+
+  const historyQ = useQuery({
+    queryKey: ['staff-attendance-history', historyStartDate, date],
+    queryFn: () => staffService.getAttendanceMonthly(historyStartDate, date),
     enabled: mode === 'daily',
     staleTime: 0,
     refetchOnMount: 'always',
@@ -170,6 +266,27 @@ export function StaffAttendanceTab({
     refetchOnMount: 'always',
   });
 
+  const historyByStaff = useMemo(() => {
+    const map = new Map<string, Map<string, StaffAttendanceRow>>();
+    for (const r of historyQ.data ?? []) {
+      let inner = map.get(r.staff_id);
+      if (!inner) {
+        inner = new Map();
+        map.set(r.staff_id, inner);
+      }
+      inner.set(r.attendance_date, r);
+    }
+    return map;
+  }, [historyQ.data]);
+
+  const savedDailyMap = useMemo(() => {
+    const map = new Map<string, StaffAttendanceRow>();
+    for (const row of dailyQ.data ?? []) {
+      map.set(row.staff_id, row);
+    }
+    return map;
+  }, [dailyQ.data]);
+
   const approvedLeaveMap = useMemo(() => {
     const map = new Map<string, ApprovedLeaveOnDate>();
     for (const lv of approvedLeavesQ.data ?? []) {
@@ -178,7 +295,7 @@ export function StaffAttendanceTab({
     return map;
   }, [approvedLeavesQ.data]);
 
-  // Sync fetched daily records + approved leaves into editable draft map
+  // Reset local edits when switching dates or fresh data loads
   useEffect(() => {
     if (!dailyQ.data) return;
     const next: Record<string, DraftEntry> = {};
@@ -206,10 +323,38 @@ export function StaffAttendanceTab({
     setOverriddenLeaveIds({});
   }, [dailyQ.data, approvedLeavesQ.data, date]);
 
-  const activeStaff = useMemo(
-    () => staffList.filter((s) => s.is_active),
-    [staffList]
-  );
+  const activeStaff = useMemo(() => staffList.filter((s) => s.is_active), [staffList]);
+
+  const getBaselineStatus = (staffId: string): StaffAttendanceStatus =>
+    savedDailyMap.get(staffId)?.status ?? (approvedLeaveMap.has(staffId) ? 'leave' : 'absent');
+
+  const getEffectiveStatus = (staffId: string): StaffAttendanceStatus =>
+    drafts[staffId]?.status ?? getBaselineStatus(staffId);
+
+  const getPrevAbsentCount = (staffId: string): number => {
+    const inner = historyByStaff.get(staffId);
+    if (!inner) return 0;
+    let count = 0;
+    for (const d of prev6Days) {
+      if (inner.get(d.iso)?.status === 'absent') count += 1;
+    }
+    return count;
+  };
+
+  // Track ONLY staff whose status actually differs from baseline
+  const changedStaffIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const s of activeStaff) {
+      if (!dirtyIds[s.id] || !drafts[s.id]) continue;
+      if (drafts[s.id].status !== getBaselineStatus(s.id)) {
+        ids.push(s.id);
+      }
+    }
+    return ids;
+  }, [activeStaff, dirtyIds, drafts, savedDailyMap, approvedLeaveMap]);
+
+  const dirtyCount = changedStaffIds.length;
+  const hasChanges = dirtyCount > 0;
 
   const departmentOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -248,12 +393,12 @@ export function StaffAttendanceTab({
       activeStaff.filter((s) => {
         if (appliedDept !== 'all' && s.department_id !== appliedDept) return false;
         if (appliedStatus === 'on_leave' && !approvedLeaveMap.has(s.id)) return false;
-        if (appliedStatus === 'unmarked' && drafts[s.id]) return false;
+        if (appliedStatus === 'unmarked' && savedDailyMap.has(s.id)) return false;
         if (
           appliedStatus !== 'all' &&
           appliedStatus !== 'on_leave' &&
           appliedStatus !== 'unmarked' &&
-          drafts[s.id]?.status !== appliedStatus
+          getEffectiveStatus(s.id) !== appliedStatus
         ) {
           return false;
         }
@@ -263,25 +408,21 @@ export function StaffAttendanceTab({
           (s.employee_code ?? '').toLowerCase().includes(qLower)
         );
       }),
-    [activeStaff, qLower, appliedDept, appliedStatus, approvedLeaveMap, drafts]
+    [activeStaff, qLower, appliedDept, appliedStatus, approvedLeaveMap, savedDailyMap, drafts]
   );
 
   const counts = useMemo(() => {
-    let present = 0;
-    let absent = 0;
-    let lateOrHalf = 0;
-    let leave = 0;
+    const c = { present: 0, absent: 0, late: 0, half_day: 0, leave: 0, saved: 0 };
     for (const s of activeStaff) {
-      const st = drafts[s.id]?.status;
-      if (st === 'present') present++;
-      else if (st === 'absent') absent++;
-      else if (st === 'late' || st === 'half_day') lateOrHalf++;
-      else if (st === 'leave') leave++;
+      if (savedDailyMap.has(s.id)) c.saved += 1;
+      const st = getEffectiveStatus(s.id);
+      c[st] += 1;
     }
-    return { present, absent, lateOrHalf, leave };
-  }, [activeStaff, drafts]);
+    return c;
+  }, [activeStaff, drafts, savedDailyMap, approvedLeaveMap]);
 
   const applyStatus = (staffId: string, status: StaffAttendanceStatus) => {
+    const baseline = getBaselineStatus(staffId);
     setDrafts((prev) => ({
       ...prev,
       [staffId]: {
@@ -292,7 +433,7 @@ export function StaffAttendanceTab({
         existingId: prev[staffId]?.existingId,
       },
     }));
-    setDirtyIds((prev) => ({ ...prev, [staffId]: true }));
+    setDirtyIds((prev) => ({ ...prev, [staffId]: status !== baseline }));
   };
 
   const setStatus = (staff: StaffMember, status: StaffAttendanceStatus) => {
@@ -308,59 +449,20 @@ export function StaffAttendanceTab({
     applyStatus(staff.id, status);
   };
 
-  const markAllPresent = () => {
-    if (!canManage || filteredStaff.length === 0) return;
-    let markedCount = 0;
-    let skippedLeaveCount = 0;
-    const nextDrafts = { ...drafts };
-    const nextDirty = { ...dirtyIds };
-
-    for (const s of filteredStaff) {
-      const onLeave = approvedLeaveMap.has(s.id) && !overriddenLeaveIds[s.id];
-      if (onLeave) {
-        skippedLeaveCount++;
-        if (!nextDrafts[s.id]) {
-          const lv = approvedLeaveMap.get(s.id)!;
-          nextDrafts[s.id] = {
-            status: 'leave',
-            check_in: '',
-            check_out: '',
-            remarks: `Approved ${lv.leave_types?.name ?? 'Leave'}`,
-          };
-          nextDirty[s.id] = true;
-        }
-        continue;
-      }
-      markedCount++;
-      nextDrafts[s.id] = {
-        status: 'present',
-        check_in: nextDrafts[s.id]?.check_in ?? '',
-        check_out: nextDrafts[s.id]?.check_out ?? '',
-        remarks: nextDrafts[s.id]?.remarks ?? '',
-        existingId: nextDrafts[s.id]?.existingId,
-      };
-      nextDirty[s.id] = true;
-    }
-
-    setDrafts(nextDrafts);
-    setDirtyIds(nextDirty);
-    if (skippedLeaveCount > 0) {
-      appToast.warning(
-        `Marked ${markedCount} staff Present. ${skippedLeaveCount} on approved leave kept as Leave.`
-      );
-    } else {
-      appToast.info(`Marked ${markedCount} staff as Present (tap Save to persist).`);
-    }
+  const cycleStaffStatus = (staff: StaffMember) => {
+    if (!canManage) return;
+    const current = getEffectiveStatus(staff.id);
+    const next = CYCLE_NEXT[current];
+    setStatus(staff, next);
   };
 
   const saveBulkMut = useMutation({
     mutationFn: async () => {
       if (!schoolId) throw new Error('School context missing.');
-      const ids = Object.keys(dirtyIds).filter((id) => dirtyIds[id] && drafts[id]);
-      if (ids.length === 0) {
-        throw new Error('No unsaved changes. Mark at least one staff member first.');
+      if (changedStaffIds.length === 0) {
+        throw new Error('No unsaved changes. Update at least one staff member first.');
       }
-      const rows = ids.map((staff_id) => {
+      const rows = changedStaffIds.map((staff_id) => {
         const d = drafts[staff_id];
         return {
           school_id: schoolId,
@@ -377,11 +479,16 @@ export function StaffAttendanceTab({
       return rows.length;
     },
     onSuccess: async (count) => {
-      setDirtyIds({});
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['staff-attendance', date] }),
+        qc.invalidateQueries({ queryKey: ['staff-attendance-history'] }),
         qc.invalidateQueries({ queryKey: ['staff-attendance-monthly'] }),
       ]);
+      await Promise.all([
+        qc.refetchQueries({ queryKey: ['staff-attendance', date] }),
+        qc.refetchQueries({ queryKey: ['staff-attendance-history'] }),
+      ]);
+      setDirtyIds({});
       appToast.success(`Saved attendance for ${count} staff member${count === 1 ? '' : 's'}.`);
     },
     onError: (e) => appToast.error(getErrorMessage(e)),
@@ -407,6 +514,7 @@ export function StaffAttendanceTab({
       setEditingStaff(null);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['staff-attendance', date] }),
+        qc.invalidateQueries({ queryKey: ['staff-attendance-history'] }),
         qc.invalidateQueries({ queryKey: ['staff-attendance-monthly'] }),
       ]);
       appToast.success('Staff attendance details saved.');
@@ -420,6 +528,7 @@ export function StaffAttendanceTab({
       setDeleteTarget(null);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['staff-attendance', date] }),
+        qc.invalidateQueries({ queryKey: ['staff-attendance-history'] }),
         qc.invalidateQueries({ queryKey: ['staff-attendance-monthly'] }),
       ]);
       appToast.success('Attendance entry removed.');
@@ -434,8 +543,6 @@ export function StaffAttendanceTab({
     () => activeStaff.filter((s) => approvedLeaveMap.has(s.id)).length,
     [activeStaff, approvedLeaveMap]
   );
-
-  const dirtyCount = Object.values(dirtyIds).filter(Boolean).length;
 
   // Monthly aggregation per staff
   const monthlySummary = useMemo(() => {
@@ -530,431 +637,850 @@ export function StaffAttendanceTab({
     }
   };
 
+  const openDetailDrawer = (staff: StaffMember) => {
+    setDetailErr(null);
+    setEditingStaff(staff);
+    const existing = drafts[staff.id];
+    const currentStatus = getEffectiveStatus(staff.id);
+    setDetailForm(
+      existing
+        ? { ...existing, status: currentStatus }
+        : { status: currentStatus, check_in: '', check_out: '', remarks: '' }
+    );
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await qc.refetchQueries({ type: 'active' });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
-    <>
-      {/* Sub-mode Toggle */}
-      <View className="mb-3 flex-row rounded-xl bg-slate-100 p-1">
-        {([
-          { key: 'daily', label: 'Daily Marking' },
-          { key: 'monthly', label: 'Monthly Summary' },
-        ] as const).map((m) => {
-          const active = mode === m.key;
-          return (
-            <TouchableOpacity
-              key={m.key}
-              onPress={() => {
-                setMode(m.key);
+    <View style={{ flex: 1 }}>
+      {/* Sticky Top Section: Sub-mode Toggle + Sticky Submit Bar */}
+      <View style={{ zIndex: 10 }}>
+        <View className="mb-2.5 flex-row rounded-xl bg-slate-100 p-1">
+          {([
+            { key: 'daily', label: 'Daily Marking' },
+            { key: 'monthly', label: 'Monthly Summary' },
+          ] as const).map((m) => {
+            const active = mode === m.key;
+            return (
+              <TouchableOpacity
+                key={m.key}
+                onPress={() => {
+                  setMode(m.key);
+                  setLimit(PAGE_SIZE);
+                }}
+                className={`flex-1 items-center rounded-lg py-1.5 ${active ? 'bg-white' : 'bg-transparent'}`}
+                style={active ? { elevation: 1 } : undefined}
+              >
+                <Text className={`text-xs font-bold ${active ? 'text-indigo-700' : 'text-slate-600'}`}>
+                  {m.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {mode === 'daily' && canManage && activeStaff.length > 0 ? (
+          <View
+            className="mb-2 flex-row items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
+            style={{ elevation: 2 }}
+          >
+            <View className="flex-1 flex-row flex-wrap items-center gap-1.5">
+              <View className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5">
+                <Text className="text-[10px] font-bold text-emerald-700">P {counts.present}</Text>
+              </View>
+              <View className="rounded-md border border-red-200 bg-red-50 px-1.5 py-0.5">
+                <Text className="text-[10px] font-bold text-red-700">A {counts.absent}</Text>
+              </View>
+              {counts.leave > 0 ? (
+                <View className="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5">
+                  <Text className="text-[10px] font-bold text-indigo-800">LV {counts.leave}</Text>
+                </View>
+              ) : null}
+              {counts.late > 0 ? (
+                <View className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5">
+                  <Text className="text-[10px] font-bold text-amber-700">L {counts.late}</Text>
+                </View>
+              ) : null}
+              {counts.half_day > 0 ? (
+                <View className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5">
+                  <Text className="text-[10px] font-bold text-sky-700">HD {counts.half_day}</Text>
+                </View>
+              ) : null}
+              {hasChanges ? (
+                <View className="rounded-full bg-amber-100 px-2 py-0.5">
+                  <Text className="text-[10px] font-bold text-amber-800">{dirtyCount} changed</Text>
+                </View>
+              ) : counts.saved > 0 ? (
+                <Text className="text-[10px] font-semibold text-slate-500">
+                  {counts.saved}/{activeStaff.length} saved
+                </Text>
+              ) : null}
+            </View>
+            <Button
+              label={hasChanges ? `Submit (${dirtyCount})` : 'Submit Attendance'}
+              size="sm"
+              disabled={!hasChanges}
+              loading={saveBulkMut.isPending}
+              onPress={() => saveBulkMut.mutate()}
+              icon={<CloudUpload size={14} color={hasChanges ? '#FFFFFF' : '#94A3B8'} />}
+            />
+          </View>
+        ) : null}
+      </View>
+
+      {/* Scrollable Body */}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 96, paddingTop: 2 }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            colors={[THEME_COLORS.primary]}
+            tintColor={THEME_COLORS.primary}
+          />
+        }
+      >
+        {/* Date Picker */}
+        <DatePickerField
+          label={mode === 'daily' ? 'Attendance Date' : `Month (${monthBounds.label})`}
+          value={date}
+          onChange={(d) => {
+            setDate(d);
+            setLimit(PAGE_SIZE);
+          }}
+        />
+
+        {/* Search + Filter Icon Single Row */}
+        <View className="mb-2.5 flex-row items-center gap-2">
+          <View className="min-h-[40px] flex-1 flex-row items-center rounded-xl border border-slate-300 bg-white px-3">
+            <Search size={15} color="#64748B" />
+            <TextInput
+              value={search}
+              onChangeText={(v) => {
+                setSearch(v);
                 setLimit(PAGE_SIZE);
               }}
-              className={`flex-1 items-center rounded-lg py-1.5 ${active ? 'bg-white' : 'bg-transparent'}`}
-              style={active ? { elevation: 1 } : undefined}
-            >
-              <Text className={`text-xs font-bold ${active ? 'text-indigo-700' : 'text-slate-600'}`}>
-                {m.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      {/* Date Picker */}
-      <DatePickerField
-        label={mode === 'daily' ? 'Attendance Date' : `Month (${monthBounds.label})`}
-        value={date}
-        onChange={(d) => {
-          setDate(d);
-          setLimit(PAGE_SIZE);
-        }}
-      />
-
-      {/* Search + Filter Icon Single Row */}
-      <View className="mb-2.5 flex-row items-center gap-2">
-        <View className="min-h-[40px] flex-1 flex-row items-center rounded-xl border border-slate-300 bg-white px-3">
-          <Search size={15} color="#64748B" />
-          <TextInput
-            value={search}
-            onChangeText={(v) => {
-              setSearch(v);
-              setLimit(PAGE_SIZE);
-            }}
-            placeholder="Search staff name or employee code..."
-            placeholderTextColor="#94A3B8"
-            className="ml-2 min-h-[38px] flex-1 text-xs text-slate-900"
-          />
-          {search ? (
-            <TouchableOpacity onPress={() => setSearch('')} hitSlop={8}>
-              <X size={14} color="#64748B" />
-            </TouchableOpacity>
-          ) : null}
-        </View>
-        <TouchableOpacity
-          onPress={openFilterDrawer}
-          activeOpacity={0.82}
-          accessibilityRole="button"
-          accessibilityLabel="Open staff attendance filters"
-          className={`h-[40px] w-[40px] items-center justify-center rounded-xl border ${
-            activeFilterCount > 0
-              ? 'border-indigo-700 bg-indigo-50'
-              : 'border-slate-300 bg-white'
-          }`}
-        >
-          <SlidersHorizontal
-            size={16}
-            color={activeFilterCount > 0 ? '#002776' : '#475569'}
-          />
-          {activeFilterCount > 0 ? (
-            <View className="absolute -right-1 -top-1 h-4 min-w-[16px] items-center justify-center rounded-full bg-indigo-700 px-1">
-              <Text className="text-[9px] font-extrabold text-white">{activeFilterCount}</Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
-      </View>
-
-      {/* Active Filter Chips */}
-      {activeFilterCount > 0 ? (
-        <View className="mb-3 flex-row flex-wrap items-center gap-1.5">
-          {mode === 'daily' && appliedStatus !== 'all' ? (
-            <TouchableOpacity
-              onPress={() => setAppliedStatus('all')}
-              className="flex-row items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1"
-            >
-              <Text className="text-[11px] font-semibold text-indigo-700">
-                {statusFilterLabelFor(appliedStatus)}
-              </Text>
-              <X size={11} color="#002776" style={{ marginLeft: 4 }} />
-            </TouchableOpacity>
-          ) : null}
-          {appliedDept !== 'all' ? (
-            <TouchableOpacity
-              onPress={() => setAppliedDept('all')}
-              className="flex-row items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1"
-            >
-              <Text className="text-[11px] font-semibold text-teal-800">
-                {deptLabelFor(appliedDept)}
-              </Text>
-              <X size={11} color="#115E59" style={{ marginLeft: 4 }} />
-            </TouchableOpacity>
-          ) : null}
+              placeholder="Search staff name or employee code..."
+              placeholderTextColor="#94A3B8"
+              className="ml-2 min-h-[38px] flex-1 text-xs text-slate-900"
+            />
+            {search ? (
+              <TouchableOpacity onPress={() => setSearch('')} hitSlop={8}>
+                <X size={14} color="#64748B" />
+              </TouchableOpacity>
+            ) : null}
+          </View>
           <TouchableOpacity
-            onPress={() => {
-              setAppliedStatus('all');
-              setAppliedDept('all');
-            }}
+            onPress={openFilterDrawer}
+            activeOpacity={0.82}
+            accessibilityRole="button"
+            accessibilityLabel="Open staff attendance filters"
+            className={`h-[40px] w-[40px] items-center justify-center rounded-xl border ${
+              activeFilterCount > 0
+                ? 'border-indigo-700 bg-indigo-50'
+                : 'border-slate-300 bg-white'
+            }`}
           >
-            <Text className="ml-1 text-[11px] font-bold text-indigo-700">Clear All</Text>
+            <SlidersHorizontal
+              size={16}
+              color={activeFilterCount > 0 ? '#002776' : '#475569'}
+            />
+            {activeFilterCount > 0 ? (
+              <View className="absolute -right-1 -top-1 h-4 min-w-[16px] items-center justify-center rounded-full bg-indigo-700 px-1">
+                <Text className="text-[9px] font-extrabold text-white">{activeFilterCount}</Text>
+              </View>
+            ) : null}
           </TouchableOpacity>
         </View>
-      ) : null}
 
-      {mode === 'daily' ? (
-        <>
-          {/* Approved Leave Alert Banner */}
-          {onLeaveTodayCount > 0 ? (
-            <View className="mb-3 flex-row items-start rounded-xl border border-amber-300 bg-amber-50 p-3">
-              <AlertTriangle size={16} color="#B45309" style={{ marginTop: 1 }} />
-              <View className="ml-2 flex-1">
-                <Text className="text-xs font-bold text-amber-900">
-                  {onLeaveTodayCount} staff member{onLeaveTodayCount === 1 ? '' : 's'} on approved leave
+        {/* Active Filter Chips */}
+        {activeFilterCount > 0 ? (
+          <View className="mb-3 flex-row flex-wrap items-center gap-1.5">
+            {mode === 'daily' && appliedStatus !== 'all' ? (
+              <TouchableOpacity
+                onPress={() => setAppliedStatus('all')}
+                className="flex-row items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1"
+              >
+                <Text className="text-[11px] font-semibold text-indigo-700">
+                  {statusFilterLabelFor(appliedStatus)}
                 </Text>
-                <Text className="mt-0.5 text-[11px] text-amber-800">
-                  Showing Leave only for them. Overriding to Present requires confirmation.
+                <X size={11} color="#002776" style={{ marginLeft: 4 }} />
+              </TouchableOpacity>
+            ) : null}
+            {appliedDept !== 'all' ? (
+              <TouchableOpacity
+                onPress={() => setAppliedDept('all')}
+                className="flex-row items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1"
+              >
+                <Text className="text-[11px] font-semibold text-teal-800">
+                  {deptLabelFor(appliedDept)}
                 </Text>
-              </View>
-            </View>
-          ) : null}
+                <X size={11} color="#115E59" style={{ marginLeft: 4 }} />
+              </TouchableOpacity>
+            ) : null}
+            <TouchableOpacity
+              onPress={() => {
+                setAppliedStatus('all');
+                setAppliedDept('all');
+              }}
+            >
+              <Text className="ml-1 text-[11px] font-bold text-indigo-700">Clear All</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
-          {/* Compact Summary Strip */}
-          <Card className="mb-3 p-3">
-            <View className="flex-row items-center justify-between">
-              <View className="flex-1 items-center">
-                <Text className="text-lg font-extrabold text-emerald-700">{counts.present}</Text>
-                <Text className="text-[10px] font-semibold text-slate-500">Present</Text>
+        {mode === 'daily' ? (
+          <>
+            {/* Approved Leave Alert Banner */}
+            {onLeaveTodayCount > 0 ? (
+              <View className="mb-2.5 flex-row items-start rounded-xl border border-amber-300 bg-amber-50 p-3">
+                <AlertTriangle size={16} color="#B45309" style={{ marginTop: 1 }} />
+                <View className="ml-2 flex-1">
+                  <Text className="text-xs font-bold text-amber-900">
+                    {onLeaveTodayCount} staff member{onLeaveTodayCount === 1 ? '' : 's'} on approved leave
+                  </Text>
+                  <Text className="mt-0.5 text-[11px] text-amber-800">
+                    Overriding Leave to Present requires confirmation.
+                  </Text>
+                </View>
               </View>
-              <View className="h-7 w-px bg-slate-200" />
-              <View className="flex-1 items-center">
-                <Text className="text-lg font-extrabold text-red-600">{counts.absent}</Text>
-                <Text className="text-[10px] font-semibold text-slate-500">Absent</Text>
-              </View>
-              <View className="h-7 w-px bg-slate-200" />
-              <View className="flex-1 items-center">
-                <Text className="text-lg font-extrabold text-amber-600">{counts.lateOrHalf}</Text>
-                <Text className="text-[10px] font-semibold text-slate-500">Late / Half</Text>
-              </View>
-              <View className="h-7 w-px bg-slate-200" />
-              <View className="flex-1 items-center">
-                <Text className="text-lg font-extrabold text-indigo-700">{counts.leave}</Text>
-                <Text className="text-[10px] font-semibold text-slate-500">Leave</Text>
-              </View>
-            </View>
-          </Card>
+            ) : null}
 
-          {/* Action Row */}
-          {canManage ? (
-            <View className="mb-3 flex-row gap-2">
-              <View className="flex-1">
-                <Button
-                  label="Mark All Present"
-                  variant="secondary"
-                  size="sm"
-                  icon={<CheckCheck size={14} color="#334155" />}
-                  onPress={markAllPresent}
-                  disabled={filteredStaff.length === 0}
-                />
+            {/* View Toggle & Hint */}
+            {filteredStaff.length > 0 ? (
+              <View className="mb-2 flex-row items-center justify-between gap-2">
+                <Text className="flex-1 text-[10px] font-semibold text-slate-500">
+                  {hasChanges
+                    ? `${dirtyCount} unsaved change${dirtyCount === 1 ? '' : 's'} — tap Submit above`
+                    : 'Default: Absent · Tap cell to toggle · Name for details'}
+                </Text>
+                <View className="flex-row rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                  <TouchableOpacity
+                    onPress={() => setViewMode('board')}
+                    accessibilityRole="button"
+                    accessibilityLabel="7-day board view"
+                    className={`flex-row items-center rounded-md px-2 py-1 ${
+                      viewMode === 'board' ? 'bg-white' : 'bg-transparent'
+                    }`}
+                  >
+                    <LayoutGrid size={12} color={viewMode === 'board' ? '#002776' : '#64748B'} />
+                    <Text
+                      className={`ml-1 text-[10px] font-bold ${
+                        viewMode === 'board' ? 'text-indigo-800' : 'text-slate-500'
+                      }`}
+                    >
+                      Board
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setViewMode('cards')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Card view"
+                    className={`flex-row items-center rounded-md px-2 py-1 ${
+                      viewMode === 'cards' ? 'bg-white' : 'bg-transparent'
+                    }`}
+                  >
+                    <List size={12} color={viewMode === 'cards' ? '#002776' : '#64748B'} />
+                    <Text
+                      className={`ml-1 text-[10px] font-bold ${
+                        viewMode === 'cards' ? 'text-indigo-800' : 'text-slate-500'
+                      }`}
+                    >
+                      Cards
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-              <View className="flex-1">
-                <Button
-                  label={dirtyCount > 0 ? `Save (${dirtyCount})` : 'Save'}
-                  size="sm"
-                  icon={<Save size={14} color="#FFFFFF" />}
-                  loading={saveBulkMut.isPending}
-                  onPress={() => saveBulkMut.mutate()}
-                  disabled={dirtyCount === 0}
-                />
-              </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          {dailyQ.isLoading ? (
-            <LoadingState message="Loading staff attendance..." />
-          ) : dailyQ.error ? (
-            <ErrorState message={getErrorMessage(dailyQ.error)} onRetry={() => void dailyQ.refetch()} />
-          ) : filteredStaff.length === 0 ? (
-            <EmptyState
-              title="No active staff found"
-              description="Add active employees in the Directory tab to mark attendance."
-            />
-          ) : (
-            <>
-              {filteredStaff.slice(0, limit).map((s) => {
-                const draft = drafts[s.id];
-                const isDirty = Boolean(dirtyIds[s.id]);
-                const approvedLeave = approvedLeaveMap.get(s.id);
-                const leaveLocked = Boolean(
-                  approvedLeave &&
-                    !overriddenLeaveIds[s.id] &&
-                    (!draft || draft.status === 'leave')
-                );
-                const leaveOpt = STATUS_OPTIONS.find((o) => o.key === 'leave')!;
-                return (
-                  <Card key={s.id} className="mb-3">
-                    <View className="flex-row items-center justify-between">
-                      <View className="flex-1 flex-row items-center pr-2">
-                        <PersonAvatar name={s.name} size={36} />
-                        <View className="ml-2.5 flex-1">
-                          <Text className="text-sm font-bold text-slate-900" numberOfLines={1}>
-                            {s.name}
-                          </Text>
-                          <Text className="text-[11px] text-slate-500" numberOfLines={1}>
-                            {s.employee_code}
-                            {draft?.check_in ? ` · In ${draft.check_in}` : ''}
-                            {draft?.check_out ? ` · Out ${draft.check_out}` : ''}
-                          </Text>
-                        </View>
+            {dailyQ.isLoading ? (
+              <LoadingState message="Loading staff attendance..." />
+            ) : dailyQ.error ? (
+              <ErrorState message={getErrorMessage(dailyQ.error)} onRetry={() => void dailyQ.refetch()} />
+            ) : filteredStaff.length === 0 ? (
+              <EmptyState
+                title="No active staff found"
+                description="Add active employees in the Directory tab to mark attendance."
+              />
+            ) : viewMode === 'board' ? (
+              <>
+                {/* 7-Day Staff Attendance Board */}
+                <View className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                  <View className="flex-row">
+                    {/* Pinned Left: Staff Column */}
+                    <View style={{ width: 112, borderRightWidth: 1, borderRightColor: '#E2E8F0' }}>
+                      <View
+                        style={{
+                          height: BOARD_HEADER_HEIGHT,
+                          backgroundColor: '#F4F9FF',
+                          borderBottomWidth: 1,
+                          borderBottomColor: '#CBD5E1',
+                          justifyContent: 'center',
+                          paddingHorizontal: 8,
+                        }}
+                      >
+                        <Text className="text-[10px] font-extrabold uppercase text-slate-700">
+                          Staff
+                        </Text>
+                        <Text className="text-[9px] font-medium text-slate-500">
+                          {filteredStaff.length} total
+                        </Text>
                       </View>
-                      <View className="flex-row items-center gap-1.5">
-                        {draft ? (
-                          <Badge
-                            label={isDirty ? `${titleCaseStatus(draft.status)}*` : titleCaseStatus(draft.status)}
-                            tone={statusTone(draft.status)}
-                          />
-                        ) : (
-                          <Badge label="Unmarked" tone="neutral" />
-                        )}
-                      </View>
+                      {filteredStaff.slice(0, limit).map((s, idx) => {
+                        const prevAbsent = getPrevAbsentCount(s.id);
+                        const onLeave = approvedLeaveMap.has(s.id);
+                        return (
+                          <TouchableOpacity
+                            key={s.id}
+                            activeOpacity={0.75}
+                            onPress={() => openDetailDrawer(s)}
+                            style={{
+                              height: BOARD_ROW_HEIGHT,
+                              backgroundColor: idx % 2 === 1 ? '#FAFBFD' : '#FFFFFF',
+                              borderBottomWidth: idx === Math.min(limit, filteredStaff.length) - 1 ? 0 : 1,
+                              borderBottomColor: '#F1F5F9',
+                              justifyContent: 'center',
+                              paddingHorizontal: 8,
+                            }}
+                          >
+                            <Text className="text-[11px] font-bold text-slate-900" numberOfLines={1}>
+                              {s.name}
+                            </Text>
+                            <View className="mt-0.5 flex-row items-center gap-1">
+                              <Text className="text-[9px] font-medium text-slate-500" numberOfLines={1}>
+                                {s.employee_code}
+                              </Text>
+                              {onLeave ? (
+                                <View className="rounded bg-amber-100 px-1 py-0">
+                                  <Text className="text-[8px] font-extrabold text-amber-800">LV</Text>
+                                </View>
+                              ) : prevAbsent >= 2 ? (
+                                <View className="rounded bg-red-100 px-1 py-0">
+                                  <Text className="text-[8px] font-extrabold text-red-700">
+                                    {prevAbsent}A
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
                     </View>
 
-                    {/* Approved Leave Banner */}
-                    {approvedLeave ? (
-                      <View className="mt-2.5 flex-row items-start rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2">
-                        <AlertTriangle size={13} color="#B45309" style={{ marginTop: 1 }} />
-                        <View className="ml-1.5 flex-1">
-                          <Text className="text-[11px] font-bold text-amber-900">
-                            On Approved {approvedLeave.leave_types?.name ?? 'Leave'}
-                          </Text>
-                          <Text className="text-[10px] text-amber-800">
-                            {formatDate(approvedLeave.from_date)} – {formatDate(approvedLeave.to_date)}
-                            {approvedLeave.reason ? ` · ${approvedLeave.reason}` : ''}
-                          </Text>
-                        </View>
-                      </View>
-                    ) : null}
-
-                    {/* Status Pill Selector: show Leave ONLY when staff has approved leave */}
-                    {leaveLocked ? (
-                      <View className="mt-2.5 flex-row items-center justify-between gap-2">
+                    {/* Middle Scrollable: Previous 6 Days */}
+                    <ScrollView
+                      ref={historyScrollRef}
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={{ flex: 1 }}
+                      contentContainerStyle={{ flexGrow: 1 }}
+                      onContentSizeChange={() => historyScrollRef.current?.scrollToEnd({ animated: false })}
+                    >
+                      <View style={{ flex: 1 }}>
                         <View
-                          className="flex-1 flex-row items-center justify-center rounded-lg border py-1.5"
                           style={{
-                            backgroundColor: leaveOpt.activeBg,
-                            borderColor: leaveOpt.activeBorder,
+                            height: BOARD_HEADER_HEIGHT,
+                            flexDirection: 'row',
+                            backgroundColor: '#F4F9FF',
+                            borderBottomWidth: 1,
+                            borderBottomColor: '#CBD5E1',
                           }}
                         >
-                          <Text className="text-[11px] font-bold" style={{ color: leaveOpt.activeText }}>
-                            Leave (Approved)
-                          </Text>
-                        </View>
-                        {canManage ? (
-                          <TouchableOpacity
-                            onPress={() => setStatus(s, 'present')}
-                            className="rounded-lg border border-amber-300 bg-white px-2.5 py-1.5"
-                          >
-                            <Text className="text-[11px] font-bold text-amber-800">
-                              Mark Present?
-                            </Text>
-                          </TouchableOpacity>
-                        ) : null}
-                      </View>
-                    ) : (
-                      <View className="mt-2.5 flex-row gap-1.5">
-                        {STATUS_OPTIONS.map((opt) => {
-                          const selected = draft?.status === opt.key;
-                          return (
-                            <TouchableOpacity
-                              key={opt.key}
-                              disabled={!canManage}
-                              onPress={() => setStatus(s, opt.key)}
-                              className="flex-1 items-center rounded-lg border py-1.5"
+                          {prev6Days.map((d) => (
+                            <View
+                              key={d.iso}
                               style={{
-                                backgroundColor: selected ? opt.activeBg : '#FFFFFF',
-                                borderColor: selected ? opt.activeBorder : '#CBD5E1',
+                                flex: 1,
+                                minWidth: 33,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor: d.holidayTitle
+                                  ? '#F5F3FF'
+                                  : d.isSunday
+                                  ? '#F1F5F9'
+                                  : 'transparent',
                               }}
                             >
                               <Text
-                                className="text-[11px] font-bold"
-                                style={{ color: selected ? opt.activeText : '#475569' }}
+                                style={{
+                                  fontSize: 9,
+                                  fontWeight: '700',
+                                  color: d.holidayTitle ? '#6D28D9' : d.isSunday ? '#DC2626' : '#64748B',
+                                }}
                               >
-                                {opt.short}
+                                {d.weekdayShort.slice(0, 2)}
                               </Text>
-                            </TouchableOpacity>
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: '800',
+                                  color: d.holidayTitle ? '#6D28D9' : d.isSunday ? '#94A3B8' : '#334155',
+                                }}
+                              >
+                                {d.dayNum}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+
+                        {filteredStaff.slice(0, limit).map((s, idx) => {
+                          const inner = historyByStaff.get(s.id);
+                          return (
+                            <View
+                              key={s.id}
+                              style={{
+                                height: BOARD_ROW_HEIGHT,
+                                flexDirection: 'row',
+                                backgroundColor: idx % 2 === 1 ? '#FAFBFD' : '#FFFFFF',
+                                borderBottomWidth: idx === Math.min(limit, filteredStaff.length) - 1 ? 0 : 1,
+                                borderBottomColor: '#F1F5F9',
+                              }}
+                            >
+                              {prev6Days.map((d) => {
+                                const rec = inner?.get(d.iso);
+                                const meta = rec ? STATUS_META[rec.status] : null;
+                                return (
+                                  <View
+                                    key={d.iso}
+                                    style={{
+                                      flex: 1,
+                                      minWidth: 33,
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      backgroundColor: d.holidayTitle
+                                        ? '#FAF5FF'
+                                        : d.isSunday
+                                        ? '#F8FAFC'
+                                        : 'transparent',
+                                    }}
+                                  >
+                                    {meta ? (
+                                      <View
+                                        style={{
+                                          width: 24,
+                                          height: 24,
+                                          borderRadius: 7,
+                                          backgroundColor: meta.activeBg,
+                                          borderWidth: 1,
+                                          borderColor: meta.activeBorder,
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                        }}
+                                      >
+                                        <Text style={{ fontSize: 9, fontWeight: '800', color: meta.activeText }}>
+                                          {meta.short}
+                                        </Text>
+                                      </View>
+                                    ) : d.holidayTitle ? (
+                                      <Text style={{ fontSize: 8, fontWeight: '800', color: '#7C3AED' }}>
+                                        HOL
+                                      </Text>
+                                    ) : d.isSunday ? (
+                                      <Text style={{ fontSize: 8, fontWeight: '700', color: '#94A3B8' }}>
+                                        OFF
+                                      </Text>
+                                    ) : (
+                                      <Text style={{ fontSize: 11, fontWeight: '600', color: '#CBD5E1' }}>
+                                        ·
+                                      </Text>
+                                    )}
+                                  </View>
+                                );
+                              })}
+                            </View>
                           );
                         })}
                       </View>
-                    )}
+                    </ScrollView>
 
-                    {draft?.remarks ? (
-                      <Text className="mt-2 text-[11px] italic text-slate-500" numberOfLines={2}>
-                        Note: {draft.remarks}
-                      </Text>
-                    ) : null}
-
-                    {canManage ? (
-                      <View className="mt-2.5 flex-row items-center justify-between border-t border-slate-100 pt-2">
-                        <TouchableOpacity
-                          onPress={() => {
-                            setDetailErr(null);
-                            setEditingStaff(s);
-                            setDetailForm(
-                              draft
-                                ? { ...draft }
-                                : { status: 'present', check_in: '', check_out: '', remarks: '' }
-                            );
-                          }}
-                          className="flex-row items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1"
-                        >
-                          <Clock size={12} color="#475569" />
-                          <Text className="ml-1 text-[11px] font-semibold text-slate-700">
-                            Time / Note
-                          </Text>
-                        </TouchableOpacity>
-                        {draft?.existingId ? (
-                          <RowActions
-                            compact
-                            onEdit={() => {
-                              setDetailErr(null);
-                              setEditingStaff(s);
-                              setDetailForm({ ...draft });
-                            }}
-                            onDelete={() => setDeleteTarget({ id: draft.existingId!, name: s.name })}
-                          />
-                        ) : null}
+                    {/* Pinned Right: Selected Day Column */}
+                    <View
+                      style={{
+                        width: 56,
+                        borderLeftWidth: 1.5,
+                        borderLeftColor: '#93C5FD',
+                        backgroundColor: '#F4F9FF',
+                      }}
+                    >
+                      <View
+                        style={{
+                          height: BOARD_HEADER_HEIGHT,
+                          backgroundColor: '#E8F0FE',
+                          borderBottomWidth: 1,
+                          borderBottomColor: '#93C5FD',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text style={{ fontSize: 8, fontWeight: '800', color: '#002776' }}>
+                          {selectedDayCol.iso === todayIsoDate()
+                            ? 'TODAY'
+                            : selectedDayCol.weekdayShort.toUpperCase()}
+                        </Text>
+                        <Text style={{ fontSize: 12, fontWeight: '900', color: '#002776' }}>
+                          {selectedDayCol.dayNum}
+                        </Text>
                       </View>
-                    ) : null}
-                  </Card>
-                );
-              })}
-              <LoadMoreBar
-                shown={Math.min(limit, filteredStaff.length)}
-                total={filteredStaff.length}
-                hasMore={limit < filteredStaff.length}
-                onLoadMore={() => setLimit((n) => n + PAGE_SIZE)}
-                label="staff members"
-              />
-            </>
-          )}
-        </>
-      ) : (
-        <>
-          {monthlyQ.isLoading ? (
-            <LoadingState message="Calculating monthly staff summary..." />
-          ) : monthlyQ.error ? (
-            <ErrorState message={getErrorMessage(monthlyQ.error)} onRetry={() => void monthlyQ.refetch()} />
-          ) : monthlySummary.length === 0 ? (
-            <EmptyState
-              title="No attendance recorded"
-              description={`No staff attendance logs found for ${monthBounds.label}.`}
-            />
-          ) : (
-            <>
-              {monthlySummary.slice(0, limit).map((m) => {
-                const attended = m.present + m.late + m.half_day * 0.5;
-                const pct = m.total > 0 ? Math.round((attended / m.total) * 100) : 0;
-                return (
-                  <TouchableOpacity
-                    key={m.staff_id}
-                    activeOpacity={0.82}
-                    onPress={() => openStaffCalendar(m.staff_id)}
-                  >
-                    <Card className="mb-3">
+
+                      {filteredStaff.slice(0, limit).map((s, idx) => {
+                        const current = getEffectiveStatus(s.id);
+                        const meta = STATUS_META[current];
+                        const isChanged = Boolean(dirtyIds[s.id] && drafts[s.id]?.status !== getBaselineStatus(s.id));
+                        const isSaved = savedDailyMap.has(s.id);
+                        return (
+                          <View
+                            key={s.id}
+                            style={{
+                              height: BOARD_ROW_HEIGHT,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: idx % 2 === 1 ? '#EDF4FF' : '#F4F9FF',
+                              borderBottomWidth: idx === Math.min(limit, filteredStaff.length) - 1 ? 0 : 1,
+                              borderBottomColor: '#DBEAFE',
+                            }}
+                          >
+                            <TouchableOpacity
+                              activeOpacity={0.72}
+                              disabled={!canManage}
+                              onPress={() => cycleStaffStatus(s)}
+                              onLongPress={() => openDetailDrawer(s)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Mark ${s.name} as ${meta.label}`}
+                              style={{
+                                width: 40,
+                                height: 32,
+                                borderRadius: 9,
+                                backgroundColor: meta.activeBg,
+                                borderWidth: isChanged ? 2 : 1.5,
+                                borderColor: meta.activeBorder,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Text style={{ fontSize: 11, fontWeight: '900', color: meta.activeText }}>
+                                {meta.short}
+                              </Text>
+                              {isSaved && !isChanged ? (
+                                <View
+                                  style={{
+                                    position: 'absolute',
+                                    top: 2,
+                                    right: 2,
+                                    width: 5,
+                                    height: 5,
+                                    borderRadius: 3,
+                                    backgroundColor: meta.activeBorder,
+                                  }}
+                                />
+                              ) : null}
+                            </TouchableOpacity>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+                </View>
+
+                {/* Compact Legend */}
+                <View className="mt-2.5 mb-2 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
+                  {MARK_OPTIONS.map((opt) => (
+                    <View key={opt.key} className="flex-row items-center">
+                      <View
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 3,
+                          backgroundColor: opt.activeBg,
+                          borderWidth: 1,
+                          borderColor: opt.activeBorder,
+                        }}
+                      />
+                      <Text className="ml-1 text-[9px] font-semibold text-slate-600">
+                        {opt.short}: {opt.label}
+                      </Text>
+                    </View>
+                  ))}
+                  <Text className="text-[9px] font-semibold text-indigo-700">LV: Leave</Text>
+                  <Text className="text-[9px] font-semibold text-purple-700">HOL: Holiday</Text>
+                  <Text className="text-[9px] font-semibold text-slate-500">OFF: Sun</Text>
+                </View>
+
+                <LoadMoreBar
+                  shown={Math.min(limit, filteredStaff.length)}
+                  total={filteredStaff.length}
+                  hasMore={limit < filteredStaff.length}
+                  onLoadMore={() => setLimit((n) => n + PAGE_SIZE)}
+                  label="staff members"
+                />
+              </>
+            ) : (
+              <>
+                {filteredStaff.slice(0, limit).map((s) => {
+                  const draft = drafts[s.id];
+                  const currentStatus = getEffectiveStatus(s.id);
+                  const isDirty = Boolean(dirtyIds[s.id] && draft?.status !== getBaselineStatus(s.id));
+                  const isSaved = savedDailyMap.has(s.id);
+                  const approvedLeave = approvedLeaveMap.get(s.id);
+                  const leaveLocked = Boolean(
+                    approvedLeave && !overriddenLeaveIds[s.id] && currentStatus === 'leave'
+                  );
+                  const inner = historyByStaff.get(s.id);
+                  return (
+                    <Card key={s.id} className="mb-3">
                       <View className="flex-row items-center justify-between">
                         <View className="flex-1 flex-row items-center pr-2">
-                          <PersonAvatar name={m.name} size={36} />
+                          <PersonAvatar name={s.name} size={36} />
                           <View className="ml-2.5 flex-1">
                             <Text className="text-sm font-bold text-slate-900" numberOfLines={1}>
-                              {m.name}
+                              {s.name}
                             </Text>
-                            <Text className="text-[11px] text-slate-500">
-                              {m.employee_code} · {m.total} day{m.total === 1 ? '' : 's'} logged
+                            <Text className="text-[11px] text-slate-500" numberOfLines={1}>
+                              {s.employee_code}
+                              {draft?.check_in ? ` · In ${draft.check_in}` : ''}
+                              {draft?.check_out ? ` · Out ${draft.check_out}` : ''}
                             </Text>
                           </View>
                         </View>
-                        <View className="flex-row items-center gap-1.5">
+                        <View className="items-end">
                           <Badge
-                            label={`${pct}%`}
-                            tone={pct >= 90 ? 'success' : pct >= 75 ? 'warning' : 'danger'}
+                            label={
+                              isDirty
+                                ? `${titleCaseStatus(currentStatus)}*`
+                                : isSaved
+                                ? titleCaseStatus(currentStatus)
+                                : `${titleCaseStatus(currentStatus)} (default)`
+                            }
+                            tone={statusTone(currentStatus)}
                           />
-                          <ChevronRight size={15} color="#94A3B8" />
+                          <View className="mt-1 flex-row gap-1">
+                            {prev6Days.map((d) => {
+                              const rec = inner?.get(d.iso);
+                              const m = rec ? STATUS_META[rec.status] : null;
+                              return (
+                                <View
+                                  key={d.iso}
+                                  style={{
+                                    width: 14,
+                                    height: 14,
+                                    borderRadius: 4,
+                                    backgroundColor: m
+                                      ? m.activeBg
+                                      : d.holidayTitle
+                                      ? '#F5F3FF'
+                                      : d.isSunday
+                                      ? '#F1F5F9'
+                                      : '#F8FAFC',
+                                    borderWidth: 1,
+                                    borderColor: m ? m.activeBorder : '#E2E8F0',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <Text
+                                    style={{
+                                      fontSize: 7,
+                                      fontWeight: '800',
+                                      color: m ? m.activeText : '#94A3B8',
+                                    }}
+                                  >
+                                    {m ? m.short.slice(0, 1) : d.holidayTitle ? 'H' : d.isSunday ? 'O' : '·'}
+                                  </Text>
+                                </View>
+                              );
+                            })}
+                          </View>
                         </View>
                       </View>
-                      <View className="mt-2.5 flex-row justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
-                        <Text className="text-[11px] font-bold text-emerald-700">P: {m.present}</Text>
-                        <Text className="text-[11px] font-bold text-red-600">A: {m.absent}</Text>
-                        <Text className="text-[11px] font-bold text-amber-600">L: {m.late}</Text>
-                        <Text className="text-[11px] font-bold text-sky-700">HD: {m.half_day}</Text>
-                        <Text className="text-[11px] font-bold text-indigo-700">LV: {m.leave}</Text>
-                      </View>
-                      <View className="mt-2 flex-row items-center justify-end">
-                        <CalendarDays size={12} color="#002776" />
-                        <Text className="ml-1 text-[10px] font-semibold text-indigo-700">
-                          Tap to view monthly calendar
-                        </Text>
-                      </View>
-                    </Card>
-                  </TouchableOpacity>
-                );
-              })}
-              <LoadMoreBar
-                shown={Math.min(limit, monthlySummary.length)}
-                total={monthlySummary.length}
-                hasMore={limit < monthlySummary.length}
-                onLoadMore={() => setLimit((n) => n + PAGE_SIZE)}
-                label="staff summaries"
-              />
-            </>
-          )}
-        </>
-      )}
 
-      {/* Detail Edit Drawer (Status, Check-in, Check-out, Remarks) */}
+                      {approvedLeave ? (
+                        <View className="mt-2.5 flex-row items-start rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2">
+                          <AlertTriangle size={13} color="#B45309" style={{ marginTop: 1 }} />
+                          <View className="ml-1.5 flex-1">
+                            <Text className="text-[11px] font-bold text-amber-900">
+                              On Approved {approvedLeave.leave_types?.name ?? 'Leave'}
+                            </Text>
+                            <Text className="text-[10px] text-amber-800">
+                              {formatDate(approvedLeave.from_date)} – {formatDate(approvedLeave.to_date)}
+                              {approvedLeave.reason ? ` · ${approvedLeave.reason}` : ''}
+                            </Text>
+                          </View>
+                        </View>
+                      ) : null}
+
+                      {leaveLocked ? (
+                        <View className="mt-2.5 flex-row items-center justify-between gap-2">
+                          <View
+                            className="flex-1 flex-row items-center justify-center rounded-lg border py-1.5"
+                            style={{
+                              backgroundColor: STATUS_META.leave.activeBg,
+                              borderColor: STATUS_META.leave.activeBorder,
+                            }}
+                          >
+                            <Text className="text-[11px] font-bold" style={{ color: STATUS_META.leave.activeText }}>
+                              Leave (Approved)
+                            </Text>
+                          </View>
+                          {canManage ? (
+                            <TouchableOpacity
+                              onPress={() => setStatus(s, 'present')}
+                              className="rounded-lg border border-amber-300 bg-white px-2.5 py-1.5"
+                            >
+                              <Text className="text-[11px] font-bold text-amber-800">
+                                Mark Present?
+                              </Text>
+                            </TouchableOpacity>
+                          ) : null}
+                        </View>
+                      ) : (
+                        <View className="mt-2.5 flex-row gap-2">
+                          {MARK_OPTIONS.map((opt) => {
+                            const selected = currentStatus === opt.key;
+                            return (
+                              <TouchableOpacity
+                                key={opt.key}
+                                disabled={!canManage}
+                                onPress={() => setStatus(s, opt.key)}
+                                className="flex-1 items-center rounded-lg border py-1.5"
+                                style={{
+                                  backgroundColor: selected ? opt.activeBg : '#FFFFFF',
+                                  borderColor: selected ? opt.activeBorder : '#CBD5E1',
+                                }}
+                              >
+                                <Text
+                                  className="text-xs font-bold"
+                                  style={{ color: selected ? opt.activeText : '#475569' }}
+                                >
+                                  {opt.label}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      )}
+
+                      {draft?.remarks ? (
+                        <Text className="mt-2 text-[11px] italic text-slate-500" numberOfLines={2}>
+                          Note: {draft.remarks}
+                        </Text>
+                      ) : null}
+
+                      {canManage ? (
+                        <View className="mt-2.5 flex-row items-center justify-between border-t border-slate-100 pt-2">
+                          <TouchableOpacity
+                            onPress={() => openDetailDrawer(s)}
+                            className="flex-row items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1"
+                          >
+                            <Clock size={12} color="#475569" />
+                            <Text className="ml-1 text-[11px] font-semibold text-slate-700">
+                              Time / Note
+                            </Text>
+                          </TouchableOpacity>
+                          {draft?.existingId ? (
+                            <RowActions
+                              compact
+                              onEdit={() => openDetailDrawer(s)}
+                              onDelete={() => setDeleteTarget({ id: draft.existingId!, name: s.name })}
+                            />
+                          ) : null}
+                        </View>
+                      ) : null}
+                    </Card>
+                  );
+                })}
+                <LoadMoreBar
+                  shown={Math.min(limit, filteredStaff.length)}
+                  total={filteredStaff.length}
+                  hasMore={limit < filteredStaff.length}
+                  onLoadMore={() => setLimit((n) => n + PAGE_SIZE)}
+                  label="staff members"
+                />
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            {monthlyQ.isLoading ? (
+              <LoadingState message="Calculating monthly staff summary..." />
+            ) : monthlyQ.error ? (
+              <ErrorState message={getErrorMessage(monthlyQ.error)} onRetry={() => void monthlyQ.refetch()} />
+            ) : monthlySummary.length === 0 ? (
+              <EmptyState
+                title="No attendance recorded"
+                description={`No staff attendance logs found for ${monthBounds.label}.`}
+              />
+            ) : (
+              <>
+                {monthlySummary.slice(0, limit).map((m) => {
+                  const attended = m.present + m.late + m.half_day * 0.5;
+                  const pct = m.total > 0 ? Math.round((attended / m.total) * 100) : 0;
+                  return (
+                    <TouchableOpacity
+                      key={m.staff_id}
+                      activeOpacity={0.82}
+                      onPress={() => openStaffCalendar(m.staff_id)}
+                    >
+                      <Card className="mb-3">
+                        <View className="flex-row items-center justify-between">
+                          <View className="flex-1 flex-row items-center pr-2">
+                            <PersonAvatar name={m.name} size={36} />
+                            <View className="ml-2.5 flex-1">
+                              <Text className="text-sm font-bold text-slate-900" numberOfLines={1}>
+                                {m.name}
+                              </Text>
+                              <Text className="text-[11px] text-slate-500">
+                                {m.employee_code} · {m.total} day{m.total === 1 ? '' : 's'} logged
+                              </Text>
+                            </View>
+                          </View>
+                          <View className="flex-row items-center gap-1.5">
+                            <Badge
+                              label={`${pct}%`}
+                              tone={pct >= 90 ? 'success' : pct >= 75 ? 'warning' : 'danger'}
+                            />
+                            <ChevronRight size={15} color="#94A3B8" />
+                          </View>
+                        </View>
+                        <View className="mt-2.5 flex-row justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+                          <Text className="text-[11px] font-bold text-emerald-700">P: {m.present}</Text>
+                          <Text className="text-[11px] font-bold text-red-600">A: {m.absent}</Text>
+                          <Text className="text-[11px] font-bold text-amber-600">L: {m.late}</Text>
+                          <Text className="text-[11px] font-bold text-sky-700">HD: {m.half_day}</Text>
+                          <Text className="text-[11px] font-bold text-indigo-700">LV: {m.leave}</Text>
+                        </View>
+                        <View className="mt-2 flex-row items-center justify-end">
+                          <CalendarDays size={12} color="#002776" />
+                          <Text className="ml-1 text-[10px] font-semibold text-indigo-700">
+                            Tap to view monthly calendar
+                          </Text>
+                        </View>
+                      </Card>
+                    </TouchableOpacity>
+                  );
+                })}
+                <LoadMoreBar
+                  shown={Math.min(limit, monthlySummary.length)}
+                  total={monthlySummary.length}
+                  hasMore={limit < monthlySummary.length}
+                  onLoadMore={() => setLimit((n) => n + PAGE_SIZE)}
+                  label="staff summaries"
+                />
+              </>
+            )}
+          </>
+        )}
+      </ScrollView>
+
+      {/* Detail / Quick Picker Drawer (7-day history, Present/Absent, Check-in/out, Remarks) */}
       <BottomDrawer
         visible={Boolean(editingStaff)}
         title={editingStaff?.name ?? 'Staff Attendance'}
@@ -962,22 +1488,114 @@ export function StaffAttendanceTab({
         error={detailErr}
         onClose={() => setEditingStaff(null)}
         footer={
-          <Button
-            label="Save Attendance"
-            size="sm"
-            loading={saveSingleMut.isPending}
-            onPress={() => saveSingleMut.mutate()}
-          />
+          canManage ? (
+            <View className="flex-row gap-2">
+              {detailForm.existingId ? (
+                <Button
+                  label="Delete"
+                  variant="danger"
+                  size="sm"
+                  onPress={() => {
+                    const target = { id: detailForm.existingId!, name: editingStaff!.name };
+                    setEditingStaff(null);
+                    setDeleteTarget(target);
+                  }}
+                />
+              ) : null}
+              <View className="flex-1">
+                <Button
+                  label="Save Attendance"
+                  size="sm"
+                  loading={saveSingleMut.isPending}
+                  onPress={() => saveSingleMut.mutate()}
+                />
+              </View>
+            </View>
+          ) : (
+            <Button label="Close" variant="secondary" size="sm" onPress={() => setEditingStaff(null)} />
+          )
         }
       >
+        {editingStaff ? (
+          <>
+            <Text className="mb-1.5 text-xs font-semibold text-slate-600">Last 7 Days</Text>
+            <View className="mb-4 flex-row justify-between gap-1">
+              {last7Days.map((d) => {
+                const inner = historyByStaff.get(editingStaff.id);
+                const rec = d.isSelected ? undefined : inner?.get(d.iso);
+                const activeStatus = d.isSelected ? detailForm.status : rec?.status;
+                const meta = activeStatus ? STATUS_META[activeStatus] : null;
+                return (
+                  <View
+                    key={d.iso}
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      paddingVertical: 6,
+                      borderRadius: 10,
+                      borderWidth: d.isSelected ? 1.5 : 1,
+                      borderColor: d.isSelected
+                        ? '#002776'
+                        : meta
+                        ? meta.activeBorder
+                        : d.holidayTitle
+                        ? '#C4B5FD'
+                        : '#E2E8F0',
+                      backgroundColor: meta
+                        ? meta.activeBg
+                        : d.holidayTitle
+                        ? '#F5F3FF'
+                        : d.isSunday
+                        ? '#F1F5F9'
+                        : '#F8FAFC',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 8,
+                        fontWeight: '700',
+                        color: d.isSelected ? '#002776' : '#64748B',
+                      }}
+                    >
+                      {d.weekdayShort.slice(0, 2)}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: '800',
+                        color: meta ? meta.activeText : d.holidayTitle ? '#6D28D9' : '#334155',
+                      }}
+                    >
+                      {d.dayNum}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 8,
+                        fontWeight: '800',
+                        color: meta ? meta.activeText : d.holidayTitle ? '#6D28D9' : '#94A3B8',
+                        marginTop: 1,
+                      }}
+                    >
+                      {meta ? meta.short : d.holidayTitle ? 'HOL' : d.isSunday ? 'OFF' : '—'}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
+
         <Text className="mb-1 text-xs font-semibold text-slate-600">Status *</Text>
-        {editingStaff && approvedLeaveMap.has(editingStaff.id) && !overriddenLeaveIds[editingStaff.id] && detailForm.status === 'leave' ? (
+        {editingStaff &&
+        approvedLeaveMap.has(editingStaff.id) &&
+        !overriddenLeaveIds[editingStaff.id] &&
+        detailForm.status === 'leave' ? (
           <View className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3">
             <Text className="text-xs font-bold text-amber-900">
               On Approved {approvedLeaveMap.get(editingStaff.id)?.leave_types?.name ?? 'Leave'}
             </Text>
             <Text className="mt-0.5 text-[11px] text-amber-800">
-              Only Leave is shown by default. Tap below to confirm overriding to Present.
+              Tap below to confirm overriding Leave to Present.
             </Text>
             <TouchableOpacity
               onPress={() =>
@@ -994,12 +1612,13 @@ export function StaffAttendanceTab({
             </TouchableOpacity>
           </View>
         ) : (
-          <View className="mb-3 flex-row flex-wrap gap-1.5">
-            {STATUS_OPTIONS.map((opt) => {
+          <View className="mb-3 flex-row gap-2">
+            {MARK_OPTIONS.map((opt) => {
               const selected = detailForm.status === opt.key;
               return (
                 <TouchableOpacity
                   key={opt.key}
+                  disabled={!canManage}
                   onPress={() => {
                     if (
                       editingStaff &&
@@ -1017,23 +1636,25 @@ export function StaffAttendanceTab({
                     }
                     setDetailForm((f) => ({ ...f, status: opt.key }));
                   }}
-                  className="rounded-lg border px-3 py-1.5"
+                  className="flex-1 items-center rounded-xl border py-2.5"
                   style={{
                     backgroundColor: selected ? opt.activeBg : '#FFFFFF',
                     borderColor: selected ? opt.activeBorder : '#CBD5E1',
+                    borderWidth: selected ? 2 : 1,
                   }}
                 >
                   <Text
-                    className="text-xs font-semibold"
+                    className="text-xs font-bold"
                     style={{ color: selected ? opt.activeText : '#475569' }}
                   >
-                    {opt.label}
+                    {opt.short} · {opt.label}
                   </Text>
                 </TouchableOpacity>
               );
             })}
           </View>
         )}
+
         <View className="flex-row gap-2">
           <View className="flex-1">
             <TimePickerField
@@ -1054,7 +1675,7 @@ export function StaffAttendanceTab({
           label="Remarks"
           value={detailForm.remarks}
           onChangeText={(v) => setDetailForm((f) => ({ ...f, remarks: v }))}
-          placeholder="Optional note (e.g. half day approval, traffic delay)"
+          placeholder="Optional note"
           multiline
           numberOfLines={2}
         />
@@ -1088,7 +1709,6 @@ export function StaffAttendanceTab({
       >
         {calendarStaffSummary ? (
           <>
-            {/* Monthly Counts Strip */}
             <View className="mb-3 flex-row items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
               <View className="items-center">
                 <Text className="text-sm font-extrabold text-emerald-700">{calendarStaffSummary.present}</Text>
@@ -1126,7 +1746,6 @@ export function StaffAttendanceTab({
               />
             </View>
 
-            {/* Weekday Headers */}
             <View className="mb-1.5 flex-row">
               {WEEKDAY_HEADERS.map((wd, idx) => (
                 <View key={wd} style={{ flex: 1, alignItems: 'center' }}>
@@ -1141,7 +1760,6 @@ export function StaffAttendanceTab({
               ))}
             </View>
 
-            {/* Calendar Grid */}
             <View className="rounded-2xl border border-slate-200 bg-white p-1.5">
               {Array.from({ length: calendarCells.length / 7 }).map((_, rowIdx) => (
                 <View key={`row-${rowIdx}`} className="flex-row">
@@ -1150,7 +1768,7 @@ export function StaffAttendanceTab({
                       return <View key={cell.key} style={{ flex: 1, margin: 2, height: 44 }} />;
                     }
                     const rec = calendarRecordMap.get(cell.iso);
-                    const opt = rec ? STATUS_OPTIONS.find((o) => o.key === rec.status) : null;
+                    const opt = rec ? STATUS_META[rec.status] : null;
                     const isSelected = selectedCalDate === cell.iso;
                     const isToday = cell.iso === todayIsoDate();
 
@@ -1196,7 +1814,6 @@ export function StaffAttendanceTab({
               ))}
             </View>
 
-            {/* Selected Day Details */}
             {selectedCalDate ? (
               <View className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <View className="flex-row items-center justify-between">
@@ -1254,7 +1871,7 @@ export function StaffAttendanceTab({
                                 remarks: selectedCalRecord.remarks ?? '',
                                 existingId: selectedCalRecord.id,
                               }
-                            : { status: 'present', check_in: '', check_out: '', remarks: '' }
+                            : { status: 'absent', check_in: '', check_out: '', remarks: '' }
                         );
                       }}
                       className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5"
@@ -1268,9 +1885,8 @@ export function StaffAttendanceTab({
               </View>
             ) : null}
 
-            {/* Legend */}
             <View className="mt-3 flex-row flex-wrap justify-between gap-2 px-1">
-              {STATUS_OPTIONS.map((opt) => (
+              {MARK_OPTIONS.map((opt) => (
                 <View key={opt.key} className="flex-row items-center">
                   <View
                     style={{
@@ -1287,6 +1903,7 @@ export function StaffAttendanceTab({
                   </Text>
                 </View>
               ))}
+              <Text className="text-[10px] font-semibold text-indigo-700">LV: Leave</Text>
             </View>
           </>
         ) : null}
@@ -1330,16 +1947,7 @@ export function StaffAttendanceTab({
           <>
             <Text className="mb-1.5 text-xs font-semibold text-slate-600">Status</Text>
             <View className="mb-4 flex-row flex-wrap gap-2">
-              {([
-                'all',
-                'on_leave',
-                'unmarked',
-                'present',
-                'absent',
-                'late',
-                'half_day',
-                'leave',
-              ] as StaffStatusFilter[]).map((st) => {
+              {(['all', 'on_leave', 'unmarked', 'present', 'absent'] as StaffStatusFilter[]).map((st) => {
                 const active = draftStatus === st;
                 return (
                   <TouchableOpacity
@@ -1423,7 +2031,7 @@ export function StaffAttendanceTab({
           }
           setLeaveAlertTarget(null);
           appToast.warning(
-            `Leave overridden for ${staff.name}. Tap Save to confirm ${titleCaseStatus(nextStatus)}.`
+            `Leave overridden for ${staff.name}. Tap Submit to confirm ${titleCaseStatus(nextStatus)}.`
           );
         }}
       />
@@ -1438,6 +2046,6 @@ export function StaffAttendanceTab({
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => deleteTarget && deleteMut.mutate(deleteTarget.id)}
       />
-    </>
+    </View>
   );
 }

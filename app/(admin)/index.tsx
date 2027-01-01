@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -33,7 +33,6 @@ import {
   ModuleTile,
   Screen,
   SectionHeader,
-  StatCard,
 } from '@/components/ui';
 import { DashboardHeader } from '@/components/DashboardHeader';
 
@@ -56,55 +55,158 @@ export default function AdminDashboardScreen() {
         <EmptyState title="No dashboard data" />
       ) : (
         <>
-          <View className="flex-row flex-wrap justify-between">
-            <StatCard
-              label="Total Students"
-              value={data.total_students}
-              hint={`${data.total_classes} classes · ${data.total_sections} sections`}
-              icon={<GraduationCap size={16} color="#002776" />}
-              accentColor="#002776"
-              onPress={() => nav('/(shared)/students')}
-            />
-            <StatCard
-              label="Active Staff"
-              value={data.active_staff}
-              hint="Faculty & admin"
-              icon={<UserCheck size={16} color="#0D9488" />}
-              accentColor="#0D9488"
-              onPress={() => nav('/(shared)/staff')}
-            />
-            <StatCard
-              label="Today Attendance"
-              value={`${data.today_attendance_pct}%`}
-              hint="School-wide rate"
-              icon={<ClipboardCheck size={16} color="#0284C7" />}
-              accentColor="#0284C7"
-              onPress={() => nav('/(shared)/attendance')}
-            />
-            <StatCard
-              label="Monthly Collection"
-              value={formatCurrency(data.monthly_fee_collection)}
-              hint={`Due: ${formatCurrency(data.outstanding_fees)}`}
-              icon={<Wallet size={16} color="#059669" />}
-              accentColor="#059669"
-              onPress={() => nav('/(shared)/fees')}
-            />
-            <StatCard
-              label="New Admissions"
-              value={data.new_admissions}
-              hint="This month"
-              icon={<UserPlus size={16} color="#B45309" />}
-              accentColor="#B45309"
-              onPress={() => nav('/(shared)/admissions')}
-            />
-            <StatCard
-              label="Active Homework"
-              value={data.pending_homework}
-              hint="Open assignments"
-              icon={<BookOpen size={16} color="#7C3AED" />}
-              accentColor="#7C3AED"
-              onPress={() => nav('/(shared)/homework')}
-            />
+          <View className="mb-1 flex-row flex-wrap justify-between">
+            {[
+              {
+                key: 'students',
+                label: 'Total Students',
+                value: String(data.total_students),
+                hint: `${data.total_classes} classes · ${data.total_sections} sections`,
+                bg: '#EFF4FF',
+                border: '#B6CDFD',
+                circle: 'rgba(0, 39, 118, 0.10)',
+                accent: '#002776',
+                icon: <GraduationCap size={21} color="#002776" strokeWidth={2.2} />,
+                onPress: () => nav('/(shared)/students'),
+              },
+              {
+                key: 'staff',
+                label: 'Active Staff',
+                value: String(data.active_staff),
+                hint: 'Faculty & admin',
+                bg: '#F0FDFA',
+                border: '#99F6E4',
+                circle: 'rgba(13, 148, 136, 0.12)',
+                accent: '#0D9488',
+                icon: <UserCheck size={21} color="#0D9488" strokeWidth={2.2} />,
+                onPress: () => nav('/(shared)/staff'),
+              },
+              {
+                key: 'attendance',
+                label: 'Today Attendance',
+                value: `${data.today_attendance_pct}%`,
+                hint: 'School-wide rate',
+                bg: '#F0F9FF',
+                border: '#BAE6FD',
+                circle: 'rgba(2, 132, 199, 0.12)',
+                accent: '#0284C7',
+                icon: <ClipboardCheck size={21} color="#0284C7" strokeWidth={2.2} />,
+                onPress: () => nav('/(shared)/attendance'),
+              },
+              {
+                key: 'collection',
+                label: 'Monthly Collection',
+                value: formatCurrency(data.monthly_fee_collection),
+                hint: `Due: ${formatCurrency(data.outstanding_fees)}`,
+                bg: '#ECFDF5',
+                border: '#A7F3D0',
+                circle: 'rgba(5, 150, 105, 0.12)',
+                accent: '#059669',
+                icon: <Wallet size={21} color="#059669" strokeWidth={2.2} />,
+                onPress: () => nav('/(shared)/fees'),
+              },
+              {
+                key: 'admissions',
+                label: 'New Admissions',
+                value: String(data.new_admissions),
+                hint: 'This month',
+                bg: '#FFFBEB',
+                border: '#FDE68A',
+                circle: 'rgba(180, 83, 9, 0.12)',
+                accent: '#B45309',
+                icon: <UserPlus size={21} color="#B45309" strokeWidth={2.2} />,
+                onPress: () => nav('/(shared)/admissions'),
+              },
+              {
+                key: 'homework',
+                label: 'Active Homework',
+                value: String(data.pending_homework),
+                hint: 'Open assignments',
+                bg: '#F5F3FF',
+                border: '#DDD6FE',
+                circle: 'rgba(124, 58, 237, 0.12)',
+                accent: '#7C3AED',
+                icon: <BookOpen size={21} color="#7C3AED" strokeWidth={2.2} />,
+                onPress: () => nav('/(shared)/homework'),
+              },
+            ].map((item) => (
+              <TouchableOpacity
+                key={item.key}
+                activeOpacity={0.82}
+                onPress={item.onPress}
+                className="mb-2.5 w-[48.5%] overflow-hidden rounded-2xl p-3.5"
+                style={{
+                  minHeight: 112,
+                  justifyContent: 'space-between',
+                  backgroundColor: item.bg,
+                  borderWidth: 1,
+                  borderColor: item.border,
+                  shadowColor: item.accent,
+                  shadowOpacity: 0.08,
+                  shadowRadius: 8,
+                  shadowOffset: { width: 0, height: 3 },
+                  elevation: 2,
+                }}
+              >
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    right: -14,
+                    top: -14,
+                    width: 64,
+                    height: 64,
+                    borderRadius: 32,
+                    backgroundColor: item.circle,
+                  }}
+                />
+                <View className="flex-row items-center justify-between gap-2">
+                  <View
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: 13,
+                      backgroundColor: '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: item.border,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      shadowColor: item.accent,
+                      shadowOpacity: 0.12,
+                      shadowRadius: 6,
+                      shadowOffset: { width: 0, height: 2 },
+                      elevation: 2,
+                    }}
+                  >
+                    {item.icon}
+                  </View>
+                  <Text
+                    className="flex-1 text-right text-[24px] font-extrabold tracking-tight text-slate-900"
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                  >
+                    {item.value}
+                  </Text>
+                </View>
+
+                <View className="mt-3">
+                  <Text
+                    className="text-[12.5px] font-extrabold tracking-tight text-slate-800"
+                    numberOfLines={1}
+                  >
+                    {item.label}
+                  </Text>
+                  <Text
+                    className="mt-0.5 text-[10.5px] font-semibold"
+                    style={{ color: item.accent }}
+                    numberOfLines={1}
+                  >
+                    {item.hint}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ))}
           </View>
 
           <Card className="mb-3">

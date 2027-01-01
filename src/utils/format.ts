@@ -148,6 +148,9 @@ function humanizeDatabaseError(raw: string): string {
   if (lower.includes('duplicate key value violates unique constraint')) {
     return 'This record already exists. Please check for duplicates or edit the existing entry.';
   }
+  if (lower.includes('cannot coerce the result to a single json object')) {
+    return 'Record not found or you do not have permission to modify it.';
+  }
   return raw;
 }
 

@@ -3,6 +3,8 @@ import { Text, TouchableOpacity, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, ChevronLeft, ChevronRight, MessageSquareText } from 'lucide-react-native';
 import { attendanceService, dashboardService, schoolService } from '@/services/api';
+import { useAuth } from '@/providers/AuthProvider';
+import { TeacherSelfAttendanceView } from '@/components/TeacherSelfAttendanceView';
 import type { AttendanceStatus } from '@/types/database';
 import { calculateAttendancePercentage, getMonthWorkingDays, toIsoWeekday } from '@/utils/attendanceStats';
 import { formatDate, getErrorMessage, todayIsoDate } from '@/utils/format';
@@ -51,6 +53,14 @@ function buildCalendarCells(year: number, month: number) {
 }
 
 export default function MyAttendanceScreen() {
+  const { activeRole } = useAuth();
+  if (activeRole === 'teacher') {
+    return <TeacherSelfAttendanceView />;
+  }
+  return <StudentMyAttendanceView />;
+}
+
+function StudentMyAttendanceView() {
   const today = new Date();
   const currentYear = today.getFullYear();
   const currentMonth = today.getMonth() + 1;
