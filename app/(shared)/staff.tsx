@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Eye, Mail, Phone, Search, X } from 'lucide-react-native';
@@ -9,6 +9,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import type { LeaveApplication, PayrollRecord, StaffMember } from '@/types/database';
 import { formatCurrency, formatDate, getErrorMessage, titleCaseStatus, todayIsoDate } from '@/utils/format';
 import {
+  AppSwitch,
   Badge,
   Button,
   Card,
@@ -1208,8 +1209,10 @@ export default function StaffScreen() {
               <Text className="text-sm font-semibold text-slate-800">Active Employee</Text>
               <Text className="text-[11px] text-slate-500">Inactive staff remain in historical records</Text>
             </View>
-            <Switch
+            <AppSwitch
+              activeColor="#059669"
               value={staffForm.is_active}
+              accessibilityLabel="Active Employee"
               onValueChange={(v) => setStaffForm((f) => ({ ...f, is_active: v }))}
             />
           </View>

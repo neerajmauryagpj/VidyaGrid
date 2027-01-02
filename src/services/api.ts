@@ -1,4 +1,11 @@
 import { supabase } from './supabase';
+import {
+  buildWhatsAppUrl,
+  formatInvoiceWhatsAppMessage,
+  normalizeWhatsAppPhone,
+  parseWhatsAppConfig,
+} from '@/utils/whatsapp';
+import { formatCurrency, formatDate } from '@/utils/format';
 import type {
   AcademicSession,
   AccessContext,
@@ -2579,12 +2586,169 @@ export const feesService = {
   async getInvoices(status?: string): Promise<FeeInvoice[]> {
     let q = supabase
       .from('fee_invoices')
-      .select('*, students(first_name, last_name, admission_number)')
+      .select('*, students(first_name, last_name, admission_number, phone, emergency_contact_phone)')
       .order('due_date', { ascending: true });
     if (status && status !== 'all') q = q.eq('status', status);
     const { data, error } = await q;
     if (error) throw error;
     return (data ?? []) as FeeInvoice[];
+  },
+
+  async sendInvoiceNotifications(params: {
+    student_id: string;
+    invoice_id: string;
+    invoice_number: string;
+    amount: number;
+    due_date: string;
+    description: string;
+    category?: string;
+  }): Promise<{
+    notifiedProfiles: number;
+    whatsappPhone: string | null;
+    whatsappMessage: string;
+    whatsappUrl: string | null;
+    whatsappSent: boolean;
+    whatsappError: string | null;
+    mode: 'click_to_chat' | 'cloud_api';
+  }> {
+    const [schoolRes, studentRes, guardiansRes] = await Promise.all([
+      supabase.from('schools').select('id, name').limit(1).maybeSingle(),
+      supabase
+        .from('students')
+        .select('id, profile_id, first_name, last_name, phone, emergency_contact_phone')
+        .eq('id', params.student_id)
+        .maybeSingle(),
+      supabase
+        .from('student_guardians')
+        .select('is_primary, guardians(profile_id, full_name, phone)')
+        .eq('student_id', params.student_id),
+    ]);
+
+    const schoolName = schoolRes.data?.name ?? 'School';
+    const schoolId = schoolRes.data?.id ?? null;
+
+    let waRaw: unknown = null;
+    if (schoolId) {
+      const { data: cfgRow } = await supabase
+        .from('school_settings')
+        .select('setting_value')
+        .eq('school_id', schoolId)
+        .eq('setting_key', 'school.whatsapp')
+        .maybeSingle();
+      waRaw = cfgRow?.setting_value ?? null;
+    }
+    const waCfg = parseWhatsAppConfig(waRaw);
+
+    const st = studentRes.data as {
+      id: string;
+      profile_id: string | null;
+      first_name: string;
+      last_name: string;
+      phone: string | null;
+      emergency_contact_phone: string | null;
+    } | null;
+
+    const studentName = st ? `${st.first_name ?? ''} ${st.last_name ?? ''}`.trim() : 'Student';
+    const guardianLinks = (guardiansRes.data ?? []) as unknown as Array<{
+      is_primary: boolean;
+      guardians?: { profile_id: string | null; full_name: string | null; phone: string | null } | null;
+    }>;
+
+    // Sort primary guardian first
+    const sortedGuardians = [...guardianLinks].sort(
+      (a, b) => Number(Boolean(b.is_primary)) - Number(Boolean(a.is_primary))
+    );
+
+    const recipientSet = new Set<string>();
+    if (st?.profile_id) recipientSet.add(st.profile_id);
+    for (const g of sortedGuardians) {
+      if (g.guardians?.profile_id) recipientSet.add(g.guardians.profile_id);
+    }
+    const recipientProfileIds = Array.from(recipientSet);
+
+    // Best phone: primary guardian -> any guardian -> student phone -> emergency phone
+    const rawPhone =
+      sortedGuardians.find((g) => g.guardians?.phone)?.guardians?.phone ??
+      st?.phone ??
+      st?.emergency_contact_phone ??
+      null;
+    const whatsappPhone = normalizeWhatsAppPhone(rawPhone, waCfg.country_code);
+
+    const categoryLabel = params.category?.trim() || params.description || 'School Fee';
+    const formattedAmount = formatCurrency(params.amount);
+    const formattedDue = formatDate(params.due_date);
+    const title = `New Fee Invoice: ${params.invoice_number}`;
+    const shortMsg = `${studentName}, invoice ${params.invoice_number} for ${formattedAmount} (${categoryLabel}) is due on ${formattedDue}.`;
+    const whatsappMessage = formatInvoiceWhatsAppMessage(waCfg.invoice_template, {
+      school_name: schoolName,
+      student_name: studentName,
+      invoice_number: params.invoice_number,
+      amount: formattedAmount,
+      due_date: formattedDue,
+      description: params.description,
+      category: categoryLabel,
+    });
+    const whatsappUrl =
+      waCfg.enabled && whatsappPhone ? buildWhatsAppUrl(whatsappPhone, whatsappMessage) : null;
+
+    let notifiedProfiles = 0;
+    let whatsappSent = false;
+    let whatsappError: string | null = null;
+
+    const channels: string[] = ['in_app', 'push'];
+    if (waCfg.enabled && waCfg.mode === 'cloud_api' && whatsappPhone) {
+      channels.push('whatsapp');
+    }
+
+    if (recipientProfileIds.length > 0 || channels.includes('whatsapp')) {
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke('send-notification', {
+        body: {
+          recipient_profile_ids: recipientProfileIds,
+          title,
+          message: shortMsg,
+          category: 'fees',
+          channels,
+          whatsapp_phone: whatsappPhone,
+          whatsapp_message: whatsappMessage,
+          whatsapp_template_params: [
+            studentName,
+            params.invoice_number,
+            formattedAmount,
+            categoryLabel,
+            schoolName,
+            formattedDue,
+          ],
+          data: {
+            invoice_id: params.invoice_id,
+            invoice_number: params.invoice_number,
+            student_id: params.student_id,
+          },
+        },
+      });
+
+      if (fnErr) {
+        whatsappError = fnErr.message || 'Notification dispatch skipped.';
+      } else if (fnData && typeof fnData === 'object') {
+        const res = fnData as {
+          persisted?: number;
+          whatsapp_sent?: boolean;
+          whatsapp_error?: string | null;
+        };
+        notifiedProfiles = Number(res.persisted ?? 0);
+        whatsappSent = Boolean(res.whatsapp_sent);
+        whatsappError = res.whatsapp_error ?? null;
+      }
+    }
+
+    return {
+      notifiedProfiles,
+      whatsappPhone,
+      whatsappMessage,
+      whatsappUrl,
+      whatsappSent,
+      whatsappError,
+      mode: waCfg.mode,
+    };
   },
 
   async generateInvoice(payload: {

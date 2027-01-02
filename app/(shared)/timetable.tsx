@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, GraduationCap, Layers, Search, X } from 'lucide-react-native';
 import { schoolService, staffService, timetableService, type TimetablePeriodRow } from '@/services/api';
@@ -7,6 +7,7 @@ import { DAYS_OF_WEEK, PERMISSIONS } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
 import { formatTime, getErrorMessage } from '@/utils/format';
 import {
+  AppSwitch,
   Badge,
   Button,
   Card,
@@ -994,8 +995,10 @@ export default function TimetableScreen() {
             <Text className="text-sm font-semibold text-slate-800">Break Period</Text>
             <Text className="text-[11px] text-slate-500">Marks recess or lunch slot</Text>
           </View>
-          <Switch
+          <AppSwitch
+            activeColor="#D97706"
             value={periodForm.is_break}
+            accessibilityLabel="Break Period"
             onValueChange={(v) => setPeriodForm((f) => ({ ...f, is_break: v }))}
           />
         </View>

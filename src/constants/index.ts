@@ -137,3 +137,37 @@ export const THEME_COLORS = {
   info: '#0284C7',
   infoBg: '#F0F9FF',
 };
+
+export const BLOOD_GROUP_OPTIONS = [
+  { id: 'A+', label: 'A+', badge: 'Positive' },
+  { id: 'A-', label: 'A-', badge: 'Negative' },
+  { id: 'B+', label: 'B+', badge: 'Positive' },
+  { id: 'B-', label: 'B-', badge: 'Negative' },
+  { id: 'AB+', label: 'AB+', badge: 'Positive' },
+  { id: 'AB-', label: 'AB-', badge: 'Negative' },
+  { id: 'O+', label: 'O+', badge: 'Positive' },
+  { id: 'O-', label: 'O-', badge: 'Negative' },
+];
+
+export const GUARDIAN_RELATION_OPTIONS = [
+  { id: 'father', label: 'Father' },
+  { id: 'mother', label: 'Mother' },
+  { id: 'guardian', label: 'Legal Guardian' },
+  { id: 'grandfather', label: 'Grandfather' },
+  { id: 'grandmother', label: 'Grandmother' },
+  { id: 'uncle', label: 'Uncle' },
+  { id: 'aunt', label: 'Aunt' },
+  { id: 'brother', label: 'Brother' },
+  { id: 'sister', label: 'Sister' },
+  { id: 'other', label: 'Other' },
+];
+
+export const ENQUIRY_SOURCE_OPTIONS = [
+  { id: 'walk_in', label: 'Walk-in' },
+  { id: 'phone', label: 'Phone Call' },
+  { id: 'website', label: 'Website' },
+  { id: 'referral', label: 'Parent / Friend Referral' },
+  { id: 'social_media', label: 'Social Media' },
+  { id: 'print', label: 'Banner / Newspaper' },
+  { id: 'other', label: 'Other' },
+];

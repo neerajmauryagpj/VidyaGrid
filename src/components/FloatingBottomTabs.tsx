@@ -85,7 +85,7 @@ function getTabsForRole(role: AppRole | null, homeRoute: string): FloatingTabIte
       return [
         { key: 'home', label: 'Home', route: homeRoute, matchPaths: ['/', '/student'], icon: 'home' },
         { key: 'timetable', label: 'Timetable', route: '/(shared)/timetable', matchPaths: ['/timetable'], icon: 'timetable' },
-        { key: 'homework', label: 'Homework', route: '/(shared)/homework', matchPaths: ['/homework'], icon: 'homework' },
+        { key: 'fees', label: 'Fees', route: '/(shared)/fees', matchPaths: ['/fees'], icon: 'fees' },
         { key: 'exams', label: 'Exams', route: '/(shared)/exams', matchPaths: ['/exams'], icon: 'exams' },
       ];
     case 'super_admin':

@@ -1,12 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Linking, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Banknote, Receipt, RotateCcw, Search, Wallet, X } from 'lucide-react-native';
+import { Banknote, Building2, CheckCircle2, CreditCard, MessageCircle, Phone, Receipt, RotateCcw, Search, Wallet, X } from 'lucide-react-native';
 import { feesService, schoolService, studentsService } from '@/services/api';
 import { PERMISSIONS } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
 import { useAppToast } from '@/hooks/useAppToast';
 import type { ExpenseRecord, FeeInvoice, PaymentRecord } from '@/types/database';
+import {
+  buildWhatsAppUrl,
+  formatInvoiceWhatsAppMessage,
+  normalizeWhatsAppPhone,
+  parseWhatsAppConfig,
+} from '@/utils/whatsapp';
 import {
   createIdempotencyKey,
   formatCurrency,
@@ -16,6 +22,7 @@ import {
   todayIsoDate,
 } from '@/utils/format';
 import {
+  AppSwitch,
   Badge,
   Button,
   Card,
@@ -44,6 +51,7 @@ export default function FeesScreen() {
   const schoolId = profile?.school_id ?? '';
   const canCreateInvoice = hasPermission(PERMISSIONS.FEES_CREATE_INVOICE);
   const canCollect = hasPermission(PERMISSIONS.FEES_COLLECT);
+  const canSendReminders = canCreateInvoice || canCollect;
   const canRefund = hasPermission(PERMISSIONS.FEES_REFUND);
   const canReports = hasPermission(PERMISSIONS.FEES_VIEW_REPORTS);
 
@@ -68,6 +76,18 @@ export default function FeesScreen() {
   // Invoice Generator Drawer
   const [invDrawerOpen, setInvDrawerOpen] = useState(false);
   const [invError, setInvError] = useState<string | null>(null);
+  const [invNotifyResult, setInvNotifyResult] = useState<{
+    invoice_number: string;
+    total_amount: number;
+    due_date: string;
+    notifiedProfiles: number;
+    whatsappPhone: string | null;
+    whatsappMessage: string;
+    whatsappUrl: string | null;
+    whatsappSent: boolean;
+    whatsappError: string | null;
+    mode: 'click_to_chat' | 'cloud_api';
+  } | null>(null);
   const [invForm, setInvForm] = useState({
     student_id: '',
     category_id: '',
@@ -78,6 +98,10 @@ export default function FeesScreen() {
     due_date: todayIsoDate(),
     notes: '',
   });
+
+  // Student / Parent Pay Fee (Online / Offline instructions) Drawer
+  const [payInfoInvoice, setPayInfoInvoice] = useState<FeeInvoice | null>(null);
+  const [payInfoMode, setPayInfoMode] = useState<'online' | 'offline'>('online');
 
   // Collect Fee Drawer (partial or full)
   const [collectInvoice, setCollectInvoice] = useState<FeeInvoice | null>(null);
@@ -286,6 +310,75 @@ export default function FeesScreen() {
     ]);
   };
 
+  const schoolQ = useQuery({
+    queryKey: ['school'],
+    queryFn: () => schoolService.getSchool(),
+  });
+
+  const waSettingsQ = useQuery({
+    queryKey: ['school-settings', schoolId],
+    enabled: Boolean(schoolId) && canSendReminders,
+    queryFn: () => schoolService.getSchoolSettings(schoolId),
+  });
+
+  const waConfig = useMemo(() => {
+    const raw = (waSettingsQ.data ?? []).find((s) => s.setting_key === 'school.whatsapp')?.setting_value;
+    return parseWhatsAppConfig(raw);
+  }, [waSettingsQ.data]);
+
+  const openWhatsApp = async (url: string) => {
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (!supported) {
+        appToast.error('WhatsApp is not available on this device.');
+        return;
+      }
+      await Linking.openURL(url);
+    } catch (e) {
+      appToast.error(getErrorMessage(e));
+    }
+  };
+
+  const sendInvoiceReminderWhatsApp = async (inv: FeeInvoice) => {
+    const rawPhone = inv.students?.phone ?? inv.students?.emergency_contact_phone ?? null;
+    const due = Math.max(Number(inv.total_amount) - Number(inv.paid_amount), 0);
+    const sName = inv.students
+      ? `${inv.students.first_name} ${inv.students.last_name}`.trim()
+      : 'Student';
+    let waPhone = normalizeWhatsAppPhone(rawPhone, waConfig.country_code);
+    if (!waPhone) {
+      // Fallback: check linked guardian phone on demand
+      try {
+        const res = await feesService.sendInvoiceNotifications({
+          student_id: inv.student_id,
+          invoice_id: inv.id,
+          invoice_number: inv.invoice_number,
+          amount: due,
+          due_date: inv.due_date,
+          description: inv.notes || 'School Fee',
+        });
+        if (res.whatsappUrl) {
+          await openWhatsApp(res.whatsappUrl);
+          return;
+        }
+      } catch {
+        // fall through to message below
+      }
+      appToast.error('No phone number found for this student or guardian.');
+      return;
+    }
+    const msg = formatInvoiceWhatsAppMessage(waConfig.invoice_template, {
+      school_name: schoolQ.data?.name ?? 'School',
+      student_name: sName,
+      invoice_number: inv.invoice_number,
+      amount: formatCurrency(due),
+      due_date: formatDate(inv.due_date),
+      category: inv.notes || 'School Fee',
+      description: inv.notes || 'School Fee',
+    });
+    await openWhatsApp(buildWhatsAppUrl(waPhone, msg));
+  };
+
   // Mutations
   const createInvoiceMut = useMutation({
     mutationFn: async () => {
@@ -296,14 +389,19 @@ export default function FeesScreen() {
       const discount = Number(invForm.discount_amount || '0');
       const lateFee = Number(invForm.late_fee_amount || '0');
       if (!invForm.due_date) throw new Error('Select a due date.');
-      return feesService.generateInvoice({
-        student_id: invForm.student_id,
+      const description = invForm.description.trim() || 'School Fee';
+      const categoryLabel =
+        (feeCatsQ.data ?? []).find((c) => c.id === invForm.category_id)?.name ?? description;
+      const student_id = invForm.student_id;
+      const due_date = invForm.due_date;
+      const res = await feesService.generateInvoice({
+        student_id,
         session_id: activeSession.id,
-        due_date: invForm.due_date,
+        due_date,
         items: [
           {
             category_id: invForm.category_id || null,
-            description: invForm.description.trim() || 'School Fee',
+            description,
             amount,
           },
         ],
@@ -311,11 +409,47 @@ export default function FeesScreen() {
         late_fee_amount: lateFee,
         notes: invForm.notes.trim() || null,
       });
+
+      // Automatically dispatch student/guardian notification (in-app + push + optional WhatsApp Cloud API)
+      let notify: Awaited<ReturnType<typeof feesService.sendInvoiceNotifications>> = {
+        notifiedProfiles: 0,
+        whatsappPhone: null,
+        whatsappMessage: '',
+        whatsappUrl: null,
+        whatsappSent: false,
+        whatsappError: null,
+        mode: waConfig.mode,
+      };
+      try {
+        notify = await feesService.sendInvoiceNotifications({
+          student_id,
+          invoice_id: res.invoice_id,
+          invoice_number: res.invoice_number,
+          amount: res.total_amount,
+          due_date,
+          description,
+          category: categoryLabel,
+        });
+      } catch (notifyErr) {
+        notify.whatsappError = getErrorMessage(notifyErr);
+      }
+      return { res, due_date, notify };
     },
-    onSuccess: async (res) => {
+    onSuccess: async ({ res, due_date, notify }) => {
       setInvDrawerOpen(false);
       await refreshFinance();
-      appToast.success(`Generated invoice ${res.invoice_number} (${formatCurrency(res.total_amount)}).`, 'Invoice Created');
+      setInvNotifyResult({
+        invoice_number: res.invoice_number,
+        total_amount: res.total_amount,
+        due_date,
+        ...notify,
+      });
+      appToast.success(
+        `Invoice ${res.invoice_number} created${
+          notify.notifiedProfiles > 0 ? ` · ${notify.notifiedProfiles} notified` : ''
+        }.`,
+        'Invoice Created'
+      );
     },
     onError: (e) => setInvError(getErrorMessage(e)),
   });
@@ -598,7 +732,14 @@ export default function FeesScreen() {
           ) : invoicesQ.error ? (
             <ErrorState message={getErrorMessage(invoicesQ.error)} onRetry={() => void invoicesQ.refetch()} />
           ) : filteredInvoices.length === 0 ? (
-            <EmptyState title="No fee invoices" description="Tap New Invoice above to bill a student." />
+            <EmptyState
+              title="No fee invoices"
+              description={
+                canCreateInvoice
+                  ? 'Tap New Invoice above to bill a student.'
+                  : 'Your billed school fees will appear here.'
+              }
+            />
           ) : (
             <>
               {filteredInvoices.slice(0, invLimit).map((inv) => {
@@ -623,14 +764,38 @@ export default function FeesScreen() {
                       <Text className="text-xs text-emerald-700">Paid: <Text className="font-bold">{formatCurrency(inv.paid_amount)}</Text></Text>
                       <Text className={`text-xs font-bold ${due > 0 ? 'text-red-600' : 'text-slate-500'}`}>Due: {formatCurrency(due)}</Text>
                     </View>
-                    {canCollect && due > 0 && inv.status !== 'cancelled' ? (
-                      <View className="mt-3">
-                        <Button
-                          label={`Collect Payment (Due ${formatCurrency(due)})`}
-                          onPress={() => openCollect(inv)}
-                          icon={<Banknote size={15} color="#FFFFFF" />}
-                          className="min-h-[42px]"
-                        />
+                    {due > 0 && inv.status !== 'cancelled' ? (
+                      <View className="mt-3 flex-row gap-2">
+                        {canCollect ? (
+                          <Button
+                            label={`Collect (${formatCurrency(due)})`}
+                            onPress={() => openCollect(inv)}
+                            icon={<Banknote size={15} color="#FFFFFF" />}
+                            className="min-h-[40px] flex-1"
+                          />
+                        ) : (
+                          <Button
+                            label={`Pay Fee (${formatCurrency(due)})`}
+                            onPress={() => {
+                              setPayInfoMode('online');
+                              setPayInfoInvoice(inv);
+                            }}
+                            icon={<Wallet size={15} color="#FFFFFF" />}
+                            className="min-h-[40px] flex-1"
+                          />
+                        )}
+                        {canSendReminders && waConfig.enabled ? (
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() => void sendInvoiceReminderWhatsApp(inv)}
+                            className="min-h-[40px] flex-row items-center justify-center rounded-xl border border-emerald-600 bg-emerald-50 px-3"
+                          >
+                            <MessageCircle size={15} color="#16A34A" />
+                            <Text className="ml-1.5 text-xs font-bold text-emerald-700">
+                              WhatsApp
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
                       </View>
                     ) : null}
                   </Card>
@@ -941,8 +1106,9 @@ export default function FeesScreen() {
             <Text className="text-xs font-semibold text-slate-800">Recurring Fee</Text>
             <Text className="text-[11px] text-slate-500">Billed periodically across the session</Text>
           </View>
-          <Switch
+          <AppSwitch
             value={catForm.is_recurring}
+            accessibilityLabel="Recurring Fee"
             onValueChange={(v) => setCatForm((f) => ({ ...f, is_recurring: v }))}
           />
         </View>
@@ -952,8 +1118,10 @@ export default function FeesScreen() {
               <Text className="text-xs font-semibold text-slate-800">Active Category</Text>
               <Text className="text-[11px] text-slate-500">Inactive categories are hidden when invoicing</Text>
             </View>
-            <Switch
+            <AppSwitch
+              activeColor="#059669"
               value={catForm.is_active}
+              accessibilityLabel="Active Category"
               onValueChange={(v) => setCatForm((f) => ({ ...f, is_active: v }))}
             />
           </View>
@@ -1247,6 +1415,222 @@ export default function FeesScreen() {
           onChangeText={(v) => setExpForm((f) => ({ ...f, vendor_name: v }))}
           placeholder="Optional"
         />
+      </BottomDrawer>
+
+      {/* Student / Parent Pay Fee Drawer (Online / Offline) */}
+      <BottomDrawer
+        visible={Boolean(payInfoInvoice)}
+        title="Pay School Fee"
+        subtitle={payInfoInvoice?.invoice_number}
+        onClose={() => setPayInfoInvoice(null)}
+        footer={
+          <View className="flex-row gap-2">
+            <Button
+              label="Close"
+              variant="secondary"
+              size="sm"
+              className={schoolQ.data?.phone ? '' : 'flex-1'}
+              onPress={() => setPayInfoInvoice(null)}
+            />
+            {schoolQ.data?.phone ? (
+              <View className="flex-1">
+                <Button
+                  label="Call School Office"
+                  size="sm"
+                  icon={<Phone size={14} color="#FFFFFF" />}
+                  onPress={() => void Linking.openURL(`tel:${schoolQ.data!.phone}`)}
+                />
+              </View>
+            ) : null}
+          </View>
+        }
+      >
+        {payInfoInvoice ? (() => {
+          const due = Math.max(Number(payInfoInvoice.total_amount) - Number(payInfoInvoice.paid_amount), 0);
+          return (
+            <>
+              <View className="mb-3 rounded-xl border border-indigo-100 bg-[#F4F9FF] p-3">
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs font-semibold text-slate-600">Amount Due</Text>
+                  <Text className="text-lg font-extrabold text-[#002776]">
+                    {formatCurrency(due)}
+                  </Text>
+                </View>
+                <Text className="mt-1 text-[11px] text-slate-500">
+                  Invoice: {payInfoInvoice.invoice_number} · Due {formatDate(payInfoInvoice.due_date)}
+                </Text>
+              </View>
+
+              <View className="mb-3 flex-row gap-2">
+                <TouchableOpacity
+                  onPress={() => setPayInfoMode('online')}
+                  className={`flex-1 flex-row items-center justify-center rounded-xl border py-2.5 ${
+                    payInfoMode === 'online'
+                      ? 'border-[#002776] bg-[#002776]'
+                      : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  <CreditCard size={14} color={payInfoMode === 'online' ? '#FFFFFF' : '#475569'} />
+                  <Text
+                    className={`ml-1.5 text-xs font-bold ${
+                      payInfoMode === 'online' ? 'text-white' : 'text-slate-700'
+                    }`}
+                  >
+                    Online Pay
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setPayInfoMode('offline')}
+                  className={`flex-1 flex-row items-center justify-center rounded-xl border py-2.5 ${
+                    payInfoMode === 'offline'
+                      ? 'border-[#002776] bg-[#002776]'
+                      : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  <Building2 size={14} color={payInfoMode === 'offline' ? '#FFFFFF' : '#475569'} />
+                  <Text
+                    className={`ml-1.5 text-xs font-bold ${
+                      payInfoMode === 'offline' ? 'text-white' : 'text-slate-700'
+                    }`}
+                  >
+                    Offline Pay
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {payInfoMode === 'online' ? (
+                <View className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                  <Text className="text-xs font-extrabold text-slate-900">
+                    Online Payment (UPI / Bank Transfer)
+                  </Text>
+                  <Text className="mt-1.5 text-xs leading-5 text-slate-600">
+                    1. Ask the school accounts office for the official UPI ID or online payment link.{'\n'}
+                    2. Mention Invoice <Text className="font-bold text-slate-900">{payInfoInvoice.invoice_number}</Text> in the payment remark.{'\n'}
+                    3. Once verified by the school server, your official receipt will appear automatically under <Text className="font-bold text-slate-900">Payments</Text>.
+                  </Text>
+                  {schoolQ.data?.email ? (
+                    <Text className="mt-2 text-[11px] font-semibold text-[#002776]">
+                      Support: {schoolQ.data.email}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : (
+                <View className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                  <Text className="text-xs font-extrabold text-slate-900">
+                    Offline Payment (School Office Counter)
+                  </Text>
+                  <Text className="mt-1.5 text-xs leading-5 text-slate-600">
+                    1. Visit the accounts counter at{' '}
+                    <Text className="font-bold text-slate-900">
+                      {schoolQ.data?.name ?? 'your school office'}
+                    </Text>
+                    .{'\n'}
+                    2. Quote Invoice <Text className="font-bold text-slate-900">{payInfoInvoice.invoice_number}</Text> ({formatCurrency(due)}).{'\n'}
+                    3. Pay by Cash, Cheque, or Card — your digital receipt will be available here right after entry.
+                  </Text>
+                  {schoolQ.data?.address ? (
+                    <Text className="mt-2 text-[11px] text-slate-600">
+                      Address: {schoolQ.data.address}
+                      {schoolQ.data.city ? `, ${schoolQ.data.city}` : ''}
+                    </Text>
+                  ) : null}
+                </View>
+              )}
+            </>
+          );
+        })() : null}
+      </BottomDrawer>
+
+      {/* Invoice Created & WhatsApp Share Confirmation Drawer */}
+      <BottomDrawer
+        visible={Boolean(invNotifyResult)}
+        title="Invoice Created"
+        subtitle={invNotifyResult?.invoice_number}
+        onClose={() => setInvNotifyResult(null)}
+        footer={
+          invNotifyResult ? (
+            <View className="flex-row gap-2">
+              <Button
+                label="Close"
+                variant="secondary"
+                size="sm"
+                onPress={() => setInvNotifyResult(null)}
+              />
+              {invNotifyResult.whatsappUrl ? (
+                <View className="flex-1">
+                  <Button
+                    label={invNotifyResult.whatsappSent ? 'Resend on WhatsApp' : 'Send on WhatsApp'}
+                    size="sm"
+                    icon={<MessageCircle size={15} color="#FFFFFF" />}
+                    onPress={() => void openWhatsApp(invNotifyResult.whatsappUrl!)}
+                    className="bg-emerald-600"
+                  />
+                </View>
+              ) : null}
+            </View>
+          ) : null
+        }
+      >
+        {invNotifyResult ? (
+          <>
+            <View className="mb-3 flex-row items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+              <CheckCircle2 size={20} color="#059669" />
+              <View className="flex-1">
+                <Text className="text-sm font-extrabold text-emerald-900">
+                  {formatCurrency(invNotifyResult.total_amount)}
+                </Text>
+                <Text className="text-[11px] font-medium text-emerald-800">
+                  Due {formatDate(invNotifyResult.due_date)} · {invNotifyResult.invoice_number}
+                </Text>
+              </View>
+            </View>
+
+            <View className="mb-3 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <Text className="text-xs font-semibold text-slate-700">
+                App & Push Notification:{' '}
+                <Text className="font-bold text-slate-900">
+                  {invNotifyResult.notifiedProfiles > 0
+                    ? `Sent to ${invNotifyResult.notifiedProfiles} account(s)`
+                    : 'No linked student/parent login yet'}
+                </Text>
+              </Text>
+              <Text className="text-xs font-semibold text-slate-700">
+                WhatsApp:{' '}
+                <Text
+                  className={`font-bold ${
+                    invNotifyResult.whatsappSent
+                      ? 'text-emerald-700'
+                      : invNotifyResult.whatsappUrl
+                      ? 'text-indigo-700'
+                      : 'text-amber-700'
+                  }`}
+                >
+                  {invNotifyResult.whatsappSent
+                    ? `Auto-sent to +${invNotifyResult.whatsappPhone}`
+                    : invNotifyResult.whatsappUrl
+                    ? `Ready for +${invNotifyResult.whatsappPhone} (tap Send below)`
+                    : 'No phone number on student/guardian'}
+                </Text>
+              </Text>
+              {invNotifyResult.whatsappError ? (
+                <Text className="text-[10.5px] text-amber-700">
+                  {invNotifyResult.whatsappError}
+                </Text>
+              ) : null}
+            </View>
+
+            {invNotifyResult.whatsappMessage ? (
+              <View className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
+                <Text className="text-[10px] font-bold uppercase text-emerald-700">
+                  WhatsApp Message Preview
+                </Text>
+                <Text className="mt-1 text-xs text-slate-700">
+                  {invNotifyResult.whatsappMessage}
+                </Text>
+              </View>
+            ) : null}
+          </>
+        ) : null}
       </BottomDrawer>
 
       <ConfirmDialog

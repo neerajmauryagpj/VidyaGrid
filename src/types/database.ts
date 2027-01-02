@@ -256,7 +256,13 @@ export interface FeeInvoice {
   status: InvoiceStatus;
   notes: string | null;
   created_at: string;
-  students?: { first_name: string; last_name: string; admission_number: string };
+  students?: {
+    first_name: string;
+    last_name: string;
+    admission_number: string;
+    phone?: string | null;
+    emergency_contact_phone?: string | null;
+  };
 }
 
 export interface PaymentRecord {
@@ -268,7 +274,13 @@ export interface PaymentRecord {
   transaction_reference: string | null;
   status: PaymentStatus;
   paid_at: string;
-  students?: { first_name: string; last_name: string; admission_number: string };
+  students?: {
+    first_name: string;
+    last_name: string;
+    admission_number: string;
+    phone?: string | null;
+    emergency_contact_phone?: string | null;
+  };
 }
 
 export interface ExpenseRecord {
@@ -305,7 +317,13 @@ export interface ReportCard {
   status: 'draft' | 'approved' | 'published';
   published_at: string | null;
   examinations?: { name: string };
-  students?: { first_name: string; last_name: string; admission_number: string };
+  students?: {
+    first_name: string;
+    last_name: string;
+    admission_number: string;
+    phone?: string | null;
+    emergency_contact_phone?: string | null;
+  };
 }
 
 export interface HomeworkItem {

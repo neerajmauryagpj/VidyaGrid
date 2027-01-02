@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Award, GraduationCap, Lock, PenSquare, Search, X } from 'lucide-react-native';
 import {
@@ -14,6 +14,7 @@ import { useAppToast } from '@/hooks/useAppToast';
 import type { Examination } from '@/types/database';
 import { formatDate, getErrorMessage, titleCaseStatus, todayIsoDate } from '@/utils/format';
 import {
+  AppSwitch,
   Badge,
   Button,
   Card,
@@ -704,9 +705,12 @@ export default function ExamsScreen() {
                     </View>
                   </View>
                   <View className="flex-row items-center gap-1.5">
-                    <Text className="text-[11px] text-slate-600">Absent</Text>
-                    <Switch
+                    <Text className="text-[11px] font-semibold text-slate-600">Absent</Text>
+                    <AppSwitch
+                      size="sm"
+                      activeColor="#DC2626"
                       value={cur.absent}
+                      accessibilityLabel={`Mark ${name} absent`}
                       onValueChange={(v) =>
                         setMarksDraft((d) => ({ ...d, [sid]: { ...cur, absent: v } }))
                       }

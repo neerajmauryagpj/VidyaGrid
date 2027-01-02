@@ -32,7 +32,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { schoolService, studentsService, usersService, type StudentListItem } from '@/services/api';
 import { studentSchema } from '@/schemas';
-import { PERMISSIONS } from '@/constants';
+import { BLOOD_GROUP_OPTIONS, PERMISSIONS } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
 import { formatDate, getErrorMessage, titleCaseStatus } from '@/utils/format';
 import type { Student } from '@/types/database';
@@ -49,6 +49,7 @@ import {
 import { BottomDrawer, LoadMoreBar } from '@/components/BottomDrawer';
 import { FormSection } from '@/components/FormSection';
 import { DatePickerField } from '@/components/DateTimePickerField';
+import { SelectDropdown } from '@/components/SelectDropdown';
 import { PersonAvatar, PersonSelectField, type PersonOption } from '@/components/PersonSelectField';
 import { useAppToast } from '@/hooks/useAppToast';
 
@@ -1115,7 +1116,16 @@ export default function StudentsScreen() {
               </TouchableOpacity>
             ))}
           </View>
-          <FormField label="Blood Group (optional)" placeholder="e.g., O+" value={bloodGroup} onChangeText={setBloodGroup} />
+          <SelectDropdown
+            label="Blood Group (optional)"
+            modalTitle="Select Blood Group"
+            value={bloodGroup}
+            onChange={setBloodGroup}
+            options={BLOOD_GROUP_OPTIONS}
+            placeholder="Select blood group"
+            allowClear
+            clearLabel="Not specified"
+          />
           <FormField label="Phone (optional)" keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
           <FormField label="Email (optional)" keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} />
         </FormSection>
@@ -1333,7 +1343,16 @@ export default function StudentsScreen() {
               </TouchableOpacity>
             ))}
           </View>
-          <FormField label="Blood Group" value={bloodGroup} onChangeText={setBloodGroup} />
+          <SelectDropdown
+            label="Blood Group"
+            modalTitle="Select Blood Group"
+            value={bloodGroup}
+            onChange={setBloodGroup}
+            options={BLOOD_GROUP_OPTIONS}
+            placeholder="Select blood group"
+            allowClear
+            clearLabel="Not specified"
+          />
           <FormField label="Phone" keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
           <FormField label="Email" keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} />
         </FormSection>

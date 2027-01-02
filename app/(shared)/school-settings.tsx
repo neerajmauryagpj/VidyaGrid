@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, CalendarDays, Clock, Globe, Hash, Lock, MapPin, Phone, Save, SlidersHorizontal } from 'lucide-react-native';
+import { Building2, CalendarDays, Clock, Globe, Hash, Lock, MapPin, MessageCircle, Phone, Save, SlidersHorizontal } from 'lucide-react-native';
 import { schoolService } from '@/services/api';
 import { schoolInfoSchema } from '@/schemas';
 import { PERMISSIONS } from '@/constants';
@@ -9,6 +9,14 @@ import { useAuth } from '@/providers/AuthProvider';
 import type { SchoolSettingItem } from '@/types/database';
 import { getErrorMessage } from '@/utils/format';
 import {
+  DEFAULT_INVOICE_WA_TEMPLATE,
+  DEFAULT_WHATSAPP_CONFIG,
+  formatInvoiceWhatsAppMessage,
+  parseWhatsAppConfig,
+  type WhatsAppConfig,
+} from '@/utils/whatsapp';
+import {
+  AppSwitch,
   Badge,
   Button,
   Card,
@@ -120,6 +128,7 @@ export default function SchoolSettingsScreen() {
   const [appNum, setAppNum] = useState<NumberingCfg>({ prefix: 'VG-APP-', padding: '5' });
   const [invNum, setInvNum] = useState<NumberingCfg>({ prefix: 'VG-INV-', padding: '5' });
   const [rcpNum, setRcpNum] = useState<NumberingCfg>({ prefix: 'VG-RCP-', padding: '5' });
+  const [waConfig, setWaConfig] = useState<WhatsAppConfig>({ ...DEFAULT_WHATSAPP_CONFIG });
 
   const schoolQ = useQuery({
     queryKey: ['school'],
@@ -188,6 +197,7 @@ export default function SchoolSettingsScreen() {
     setAppNum(parseNumbering(getSetting(items, 'numbering.application'), 'VG-APP-'));
     setInvNum(parseNumbering(getSetting(items, 'numbering.invoice'), 'VG-INV-'));
     setRcpNum(parseNumbering(getSetting(items, 'numbering.receipt'), 'VG-RCP-'));
+    setWaConfig(parseWhatsAppConfig(getSetting(items, 'school.whatsapp')));
   }, [settingsQ.data]);
 
   const toggleDay = (dayId: number) => {
@@ -310,6 +320,19 @@ export default function SchoolSettingsScreen() {
           setting_key: 'numbering.receipt',
           setting_value: rcp,
           description: 'Fee receipt number format',
+        },
+        {
+          setting_key: 'school.whatsapp',
+          setting_value: {
+            enabled: waConfig.enabled,
+            mode: waConfig.mode,
+            country_code: waConfig.country_code.replace(/\D/g, '') || '91',
+            phone_number_id: waConfig.phone_number_id.trim(),
+            template_name: waConfig.template_name.trim(),
+            template_lang: waConfig.template_lang.trim() || 'en',
+            invoice_template: waConfig.invoice_template.trim() || DEFAULT_INVOICE_WA_TEMPLATE,
+          },
+          description: 'WhatsApp fee invoice notification settings',
         },
       ]);
     },
@@ -719,6 +742,159 @@ export default function SchoolSettingsScreen() {
             {renderNumberingBlock('Admission Application Number', appNum, setAppNum)}
             {renderNumberingBlock('Fee Invoice Number', invNum, setInvNum)}
             {renderNumberingBlock('Fee Receipt Number', rcpNum, setRcpNum)}
+          </Card>
+
+          {/* WhatsApp & Fee Invoice Notifications */}
+          <Card className="mb-3 p-3.5">
+            <View className="mb-2 flex-row items-center justify-between">
+              <View className="flex-row items-center gap-2">
+                <MessageCircle size={16} color="#16A34A" />
+                <Text className="text-sm font-bold text-slate-900">
+                  WhatsApp Fee Notifications
+                </Text>
+              </View>
+              <AppSwitch
+                activeColor="#16A34A"
+                value={waConfig.enabled}
+                accessibilityLabel="Enable WhatsApp fee notifications"
+                onValueChange={(v) => setWaConfig((c) => ({ ...c, enabled: v }))}
+                disabled={!canManage}
+              />
+            </View>
+            <Text className="mb-3 text-xs text-slate-500">
+              Send invoice alerts to students & parents via WhatsApp alongside in-app and push notifications.
+            </Text>
+
+            <View className="mb-3 flex-row gap-2">
+              {([
+                { key: 'click_to_chat', label: 'Click-to-Chat (Free)' },
+                { key: 'cloud_api', label: 'Meta Cloud API (Auto)' },
+              ] as const).map((m) => {
+                const active = waConfig.mode === m.key;
+                return (
+                  <TouchableOpacity
+                    key={m.key}
+                    disabled={!canManage}
+                    onPress={() => setWaConfig((c) => ({ ...c, mode: m.key }))}
+                    className={`flex-1 items-center rounded-xl border py-2 ${
+                      active
+                        ? 'border-emerald-600 bg-emerald-600'
+                        : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    <Text
+                      className={`text-[11px] font-bold ${
+                        active ? 'text-white' : 'text-slate-700'
+                      }`}
+                    >
+                      {m.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View className="flex-row gap-2">
+              <View style={{ width: 96 }}>
+                <FormField
+                  label="Country Code"
+                  placeholder="91"
+                  value={waConfig.country_code}
+                  editable={canManage}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  onChangeText={(v) =>
+                    setWaConfig((c) => ({ ...c, country_code: v.replace(/\D/g, '') }))
+                  }
+                />
+              </View>
+              {waConfig.mode === 'cloud_api' ? (
+                <View className="flex-1">
+                  <FormField
+                    label="Meta Phone Number ID"
+                    placeholder="e.g. 123456789012345"
+                    value={waConfig.phone_number_id}
+                    editable={canManage}
+                    onChangeText={(v) =>
+                      setWaConfig((c) => ({ ...c, phone_number_id: v.trim() }))
+                    }
+                  />
+                </View>
+              ) : (
+                <View className="mb-3 flex-1 justify-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
+                  <Text className="text-[10.5px] font-semibold text-emerald-800">
+                    No API key needed — opens WhatsApp (wa.me) with pre-filled invoice message.
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {waConfig.mode === 'cloud_api' ? (
+              <>
+                <View className="flex-row gap-2">
+                  <View className="flex-1">
+                    <FormField
+                      label="Template Name (optional)"
+                      placeholder="e.g. fee_invoice_alert"
+                      value={waConfig.template_name}
+                      editable={canManage}
+                      autoCapitalize="none"
+                      onChangeText={(v) =>
+                        setWaConfig((c) => ({ ...c, template_name: v.trim() }))
+                      }
+                    />
+                  </View>
+                  <View style={{ width: 88 }}>
+                    <FormField
+                      label="Lang"
+                      placeholder="en"
+                      value={waConfig.template_lang}
+                      editable={canManage}
+                      autoCapitalize="none"
+                      onChangeText={(v) =>
+                        setWaConfig((c) => ({ ...c, template_lang: v.trim() }))
+                      }
+                    />
+                  </View>
+                </View>
+                <View className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-2.5">
+                  <Text className="text-[10.5px] font-semibold text-amber-900">
+                    Secret setup: Run{' '}
+                    <Text className="font-bold">
+                      npx supabase secrets set WHATSAPP_ACCESS_TOKEN=your_meta_token
+                    </Text>{' '}
+                    and deploy <Text className="font-bold">send-notification</Text> to send automatically.
+                  </Text>
+                </View>
+              </>
+            ) : null}
+
+            <FormField
+              label="Invoice Message Template"
+              value={waConfig.invoice_template}
+              editable={canManage}
+              multiline
+              numberOfLines={3}
+              onChangeText={(v) => setWaConfig((c) => ({ ...c, invoice_template: v }))}
+              placeholder={DEFAULT_INVOICE_WA_TEMPLATE}
+            />
+            <Text className="mb-2 text-[10px] text-slate-500">
+              Placeholders: {'{{school_name}}'}, {'{{student_name}}'}, {'{{invoice_number}}'}, {'{{amount}}'}, {'{{due_date}}'}, {'{{category}}'}, {'{{description}}'}
+            </Text>
+            <View className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-2.5">
+              <Text className="text-[10px] font-bold uppercase text-emerald-700">Preview</Text>
+              <Text className="mt-1 text-[11px] text-slate-700">
+                {formatInvoiceWhatsAppMessage(waConfig.invoice_template, {
+                  school_name: name || 'VidyaGrid School',
+                  student_name: 'Aarav Kumar',
+                  invoice_number: `${invNum.prefix}00042`,
+                  amount: '₹2,500',
+                  due_date: '15 Jan 2027',
+                  category: 'Tuition Fee',
+                  description: 'January Tuition Fee',
+                })}
+              </Text>
+            </View>
           </Card>
 
           {canManage ? (

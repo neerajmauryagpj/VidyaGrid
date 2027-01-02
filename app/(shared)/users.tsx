@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ScrollView,
-  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -42,6 +41,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { useAppToast } from '@/hooks/useAppToast';
 import { formatDate, getErrorMessage, getInitials } from '@/utils/format';
 import {
+  AppSwitch,
   Badge,
   Button,
   Card,
@@ -1030,11 +1030,12 @@ export default function UsersManagementScreen() {
                       : 'Toggle off to temporarily block access.'}
                   </Text>
                 </View>
-                <Switch
+                <AppSwitch
+                  activeColor="#059669"
                   value={editActive}
+                  accessibilityLabel="Account Active"
                   onValueChange={setEditActive}
                   disabled={activeUser.id === currentProfile?.id}
-                  trackColor={{ true: '#059669', false: '#CBD5E1' }}
                 />
               </View>
             </>

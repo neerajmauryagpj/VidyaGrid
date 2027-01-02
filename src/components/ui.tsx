@@ -1,6 +1,9 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   Text,
@@ -723,5 +726,96 @@ export function ModuleTile({
         </View>
       </HeroCard>
     </TouchableOpacity>
+  );
+}
+
+// -----------------------------------------------------------------------------
+// AppSwitch (Modern animated pill toggle replacing inconsistent native Switch)
+// -----------------------------------------------------------------------------
+export function AppSwitch({
+  value,
+  onValueChange,
+  disabled = false,
+  activeColor = THEME_COLORS.primary,
+  size = 'md',
+  accessibilityLabel,
+}: {
+  value: boolean;
+  onValueChange: (next: boolean) => void;
+  disabled?: boolean;
+  activeColor?: string;
+  size?: 'sm' | 'md';
+  accessibilityLabel?: string;
+}) {
+  const anim = useRef(new Animated.Value(value ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: value ? 1 : 0,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [value, anim]);
+
+  const dims =
+    size === 'sm'
+      ? { width: 40, height: 24, thumb: 18, pad: 3 }
+      : { width: 48, height: 28, thumb: 22, pad: 3 };
+  const maxTranslate = dims.width - dims.thumb - dims.pad * 2;
+
+  const trackBg = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['#E2E8F0', activeColor],
+  });
+  const trackBorder = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['#CBD5E1', activeColor],
+  });
+  const thumbX = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, maxTranslate],
+  });
+
+  return (
+    <Pressable
+      onPress={() => {
+        if (!disabled) onValueChange(!value);
+      }}
+      disabled={disabled}
+      hitSlop={8}
+      accessibilityRole="switch"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ checked: value, disabled }}
+      style={{ opacity: disabled ? 0.5 : 1 }}
+    >
+      <Animated.View
+        style={{
+          width: dims.width,
+          height: dims.height,
+          borderRadius: dims.height / 2,
+          padding: dims.pad,
+          backgroundColor: trackBg,
+          borderWidth: 1,
+          borderColor: trackBorder,
+          justifyContent: 'center',
+        }}
+      >
+        <Animated.View
+          style={{
+            width: dims.thumb,
+            height: dims.thumb,
+            borderRadius: dims.thumb / 2,
+            backgroundColor: '#FFFFFF',
+            transform: [{ translateX: thumbX }],
+            shadowColor: '#0F172A',
+            shadowOpacity: 0.18,
+            shadowRadius: 3,
+            shadowOffset: { width: 0, height: 1.5 },
+            elevation: 2,
+          }}
+        />
+      </Animated.View>
+    </Pressable>
   );
 }

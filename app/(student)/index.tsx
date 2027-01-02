@@ -3,6 +3,7 @@ import { Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   Bell,
   BookMarked,
   BookOpen,
@@ -17,6 +18,7 @@ import {
 import {
   attendanceService,
   dashboardService,
+  feesService,
   homeworkService,
   schoolService,
   studentsService,
@@ -25,7 +27,7 @@ import {
 import { useAuth } from '@/providers/AuthProvider';
 import { getAvatarPublicUrl } from '@/utils/avatar';
 import { calculateAttendancePercentage, getMonthWorkingDays, toIsoWeekday } from '@/utils/attendanceStats';
-import { getErrorMessage } from '@/utils/format';
+import { formatCurrency, formatDate, getErrorMessage } from '@/utils/format';
 import {
   Card,
   ConfirmDialog,
@@ -103,6 +105,32 @@ export default function StudentDashboardScreen() {
     queryFn: () => homeworkService.getMySubmissions(studentId!),
     staleTime: 0,
   });
+
+  const feeDuesQ = useQuery({
+    queryKey: ['fee-dues', studentId],
+    enabled: Boolean(studentId),
+    queryFn: () => feesService.getDues(studentId!),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+
+  const studentDueInfo = useMemo(() => {
+    const rows = feeDuesQ.data ?? [];
+    if (rows.length === 0) return { totalDue: 0, openInvoices: 0, earliestDue: null as string | null, hasOverdue: false };
+    let totalDue = 0;
+    let openInvoices = 0;
+    let earliestDue: string | null = null;
+    let hasOverdue = false;
+    for (const r of rows) {
+      totalDue += Number(r.total_due ?? 0);
+      openInvoices += Number(r.open_invoices ?? 0);
+      if (r.has_overdue) hasOverdue = true;
+      if (r.earliest_due_date && (!earliestDue || r.earliest_due_date < earliestDue)) {
+        earliestDue = r.earliest_due_date;
+      }
+    }
+    return { totalDue, openInvoices, earliestDue, hasOverdue };
+  }, [feeDuesQ.data]);
 
   const pendingHomeworkCount = useMemo(() => {
     if (!homeworkQ.data) return data?.pending_homework ?? 0;
@@ -236,6 +264,83 @@ export default function StudentDashboardScreen() {
         <ErrorState message={getErrorMessage(error)} onRetry={() => void refetch()} />
       ) : (
         <>
+          {/* Top Fee Dues Alert Banner (shown only when fees are due) */}
+          {studentDueInfo.totalDue > 0 ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => nav('/(shared)/fees')}
+              className="mb-3 flex-row items-center justify-between rounded-2xl p-3.5"
+              style={{
+                backgroundColor: studentDueInfo.hasOverdue ? '#FEF2F2' : '#FFFBEB',
+                borderWidth: 1,
+                borderColor: studentDueInfo.hasOverdue ? '#FECACA' : '#FDE68A',
+                shadowColor: studentDueInfo.hasOverdue ? '#DC2626' : '#D97706',
+                shadowOpacity: 0.08,
+                shadowRadius: 8,
+                shadowOffset: { width: 0, height: 2 },
+                elevation: 2,
+              }}
+            >
+              <View className="flex-1 flex-row items-center pr-2">
+                <View
+                  className="h-10 w-10 items-center justify-center rounded-xl"
+                  style={{
+                    backgroundColor: studentDueInfo.hasOverdue ? '#FEE2E2' : '#FEF3C7',
+                  }}
+                >
+                  {studentDueInfo.hasOverdue ? (
+                    <AlertTriangle size={19} color="#DC2626" />
+                  ) : (
+                    <Wallet size={19} color="#D97706" />
+                  )}
+                </View>
+                <View className="ml-3 flex-1">
+                  <Text
+                    className={`text-xs font-extrabold ${
+                      studentDueInfo.hasOverdue ? 'text-red-800' : 'text-amber-900'
+                    }`}
+                  >
+                    {studentDueInfo.hasOverdue ? 'Overdue Fee Alert' : 'Fee Dues Pending'}
+                  </Text>
+                  <Text
+                    className={`mt-0.5 text-[11px] font-medium ${
+                      studentDueInfo.hasOverdue ? 'text-red-700' : 'text-amber-800'
+                    }`}
+                    numberOfLines={1}
+                  >
+                    {studentDueInfo.openInvoices} invoice
+                    {studentDueInfo.openInvoices === 1 ? '' : 's'}
+                    {studentDueInfo.earliestDue
+                      ? ` · Due ${formatDate(studentDueInfo.earliestDue)}`
+                      : ''}
+                  </Text>
+                </View>
+              </View>
+              <View className="items-end">
+                <Text
+                  className={`text-base font-extrabold ${
+                    studentDueInfo.hasOverdue ? 'text-red-700' : 'text-amber-900'
+                  }`}
+                >
+                  {formatCurrency(studentDueInfo.totalDue)}
+                </Text>
+                <View className="flex-row items-center">
+                  <Text
+                    className={`text-[10px] font-bold ${
+                      studentDueInfo.hasOverdue ? 'text-red-600' : 'text-amber-700'
+                    }`}
+                  >
+                    Pay Now
+                  </Text>
+                  <ChevronRight
+                    size={12}
+                    color={studentDueInfo.hasOverdue ? '#DC2626' : '#B45309'}
+                  />
+                </View>
+              </View>
+            </TouchableOpacity>
+          ) : null}
+
           {/* Student Details Card */}
           <TouchableOpacity
             activeOpacity={0.88}

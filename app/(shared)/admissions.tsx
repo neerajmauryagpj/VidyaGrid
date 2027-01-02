@@ -7,6 +7,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { admissionsService, schoolService } from '@/services/api';
 import { applicationSchema, enquirySchema } from '@/schemas';
+import { ENQUIRY_SOURCE_OPTIONS, GUARDIAN_RELATION_OPTIONS } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
 import type { AdmissionApplication, AdmissionEnquiry } from '@/types/database';
 import { formatDate, getErrorMessage, titleCaseStatus } from '@/utils/format';
@@ -25,6 +26,7 @@ import {
 import { BottomDrawer, LoadMoreBar, ModuleTopBar, RowActions } from '@/components/BottomDrawer';
 import { FormSection } from '@/components/FormSection';
 import { DatePickerField } from '@/components/DateTimePickerField';
+import { SelectDropdown } from '@/components/SelectDropdown';
 import { useAppToast } from '@/hooks/useAppToast';
 
 type EnquiryForm = z.infer<typeof enquirySchema>;
@@ -444,6 +446,22 @@ export default function AdmissionsScreen() {
         <Controller control={control} name="guardian_name" render={({ field }) => <FormField label="Guardian Name" value={field.value} onChangeText={field.onChange} error={errors.guardian_name?.message} />} />
         <Controller control={control} name="phone" render={({ field }) => <FormField label="Phone" keyboardType="phone-pad" value={field.value} onChangeText={field.onChange} error={errors.phone?.message} />} />
         <Controller control={control} name="email" render={({ field }) => <FormField label="Email (optional)" keyboardType="email-address" autoCapitalize="none" value={field.value ?? ''} onChangeText={field.onChange} error={errors.email?.message} />} />
+        <Controller
+          control={control}
+          name="source"
+          render={({ field }) => (
+            <SelectDropdown
+              label="Enquiry Source (optional)"
+              modalTitle="Select Enquiry Source"
+              value={field.value ?? ''}
+              onChange={field.onChange}
+              options={ENQUIRY_SOURCE_OPTIONS}
+              placeholder="How did they hear about us?"
+              allowClear
+              clearLabel="Not specified"
+            />
+          )}
+        />
         <Controller control={control} name="notes" render={({ field }) => <FormField label="Notes" multiline value={field.value ?? ''} onChangeText={field.onChange} />} />
       </BottomDrawer>
 
@@ -516,7 +534,14 @@ export default function AdmissionsScreen() {
           icon={<Users size={15} color="#B45309" />}
         >
           <FormField label="Guardian Name *" value={appGuardian} onChangeText={setAppGuardian} />
-          <FormField label="Relationship *" value={appRel} onChangeText={setAppRel} placeholder="father / mother / guardian" />
+          <SelectDropdown
+            label="Relationship *"
+            modalTitle="Select Parent / Guardian Relationship"
+            value={appRel.trim().toLowerCase()}
+            onChange={setAppRel}
+            options={GUARDIAN_RELATION_OPTIONS}
+            placeholder="Select relationship"
+          />
           <FormField label="Guardian Phone *" keyboardType="phone-pad" value={appPhone} onChangeText={setAppPhone} />
           <FormField label="Guardian Email (optional)" keyboardType="email-address" autoCapitalize="none" value={appEmail} onChangeText={setAppEmail} />
         </FormSection>
