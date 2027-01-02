@@ -1042,6 +1042,7 @@ export interface UserPermissionOverride {
 
 export interface RoleWithPermissions extends RoleOption {
   permission_codes: string[];
+  permission_effects: Record<string, 'allow' | 'deny'>;
 }
 
 async function unwrapFunctionError(error: unknown, fallback: string): Promise<Error> {
@@ -1092,7 +1093,7 @@ export const usersService = {
   async listRolesWithPermissions(): Promise<RoleWithPermissions[]> {
     const { data, error } = await supabase
       .from('roles')
-      .select('id, name, display_name, description, role_permissions(effect, permissions(code))')
+      .select('id, name, display_name, description, role_permissions(permission_id, effect, permissions(code))')
       .order('name');
     if (error) throw error;
     return ((data ?? []) as unknown as Array<{
@@ -1100,18 +1101,100 @@ export const usersService = {
       name: string;
       display_name: string;
       description: string | null;
-      role_permissions?: Array<{ effect: string; permissions: { code: string } | Array<{ code: string }> | null }>;
-    }>).map((r) => ({
-      id: r.id,
-      name: r.name,
-      display_name: r.display_name,
-      description: r.description,
-      permission_codes: (r.role_permissions ?? [])
-        .filter((rp) => rp.effect === 'allow' && rp.permissions)
-        .flatMap((rp) => (Array.isArray(rp.permissions) ? rp.permissions : [rp.permissions!]))
-        .map((p) => p.code)
-        .sort(),
+      role_permissions?: Array<{
+        permission_id: string;
+        effect: string;
+        permissions: { code: string } | Array<{ code: string }> | null;
+      }>;
+    }>).map((r) => {
+      const effects: Record<string, 'allow' | 'deny'> = {};
+      for (const rp of r.role_permissions ?? []) {
+        if (rp.effect === 'allow' || rp.effect === 'deny') {
+          effects[rp.permission_id] = rp.effect;
+        }
+      }
+      return {
+        id: r.id,
+        name: r.name,
+        display_name: r.display_name,
+        description: r.description,
+        permission_effects: effects,
+        permission_codes: (r.role_permissions ?? [])
+          .filter((rp) => rp.effect === 'allow' && rp.permissions)
+          .flatMap((rp) => (Array.isArray(rp.permissions) ? rp.permissions : [rp.permissions!]))
+          .map((p) => p.code)
+          .sort(),
+      };
+    });
+  },
+
+  async setRolePermission(payload: {
+    role_id: string;
+    permission_id: string;
+    effect: 'allow' | 'deny';
+  }) {
+    const { error } = await supabase
+      .from('role_permissions')
+      .upsert(payload, { onConflict: 'role_id,permission_id' });
+    if (error) throw error;
+  },
+
+  async clearRolePermission(roleId: string, permissionId: string) {
+    const { error } = await supabase
+      .from('role_permissions')
+      .delete()
+      .eq('role_id', roleId)
+      .eq('permission_id', permissionId);
+    if (error) throw error;
+  },
+
+  async setRolePermissionsBulk(
+    roleId: string,
+    permissionIds: string[],
+    effect: 'allow' | 'deny' | 'unset'
+  ) {
+    if (permissionIds.length === 0) return;
+    if (effect === 'unset') {
+      const { error } = await supabase
+        .from('role_permissions')
+        .delete()
+        .eq('role_id', roleId)
+        .in('permission_id', permissionIds);
+      if (error) throw error;
+      return;
+    }
+    const rows = permissionIds.map((permission_id) => ({
+      role_id: roleId,
+      permission_id,
+      effect,
     }));
+    const { error } = await supabase
+      .from('role_permissions')
+      .upsert(rows, { onConflict: 'role_id,permission_id' });
+    if (error) throw error;
+  },
+
+  async getUserOverrideCounts(): Promise<Record<string, { allow: number; deny: number }>> {
+    const { data, error } = await supabase
+      .from('user_permissions')
+      .select('user_id, effect');
+    if (error) throw error;
+    const map: Record<string, { allow: number; deny: number }> = {};
+    for (const row of (data ?? []) as Array<{ user_id: string; effect: 'allow' | 'deny' }>) {
+      const cur = map[row.user_id] ?? { allow: 0, deny: 0 };
+      if (row.effect === 'allow') cur.allow += 1;
+      else if (row.effect === 'deny') cur.deny += 1;
+      map[row.user_id] = cur;
+    }
+    return map;
+  },
+
+  async clearAllUserOverrides(userId: string) {
+    const { error } = await supabase
+      .from('user_permissions')
+      .delete()
+      .eq('user_id', userId);
+    if (error) throw error;
   },
 
   async listPermissions(): Promise<PermissionOption[]> {
@@ -3626,12 +3709,25 @@ export const reportsService = {
     return data as unknown as IssuedCertificateRow;
   },
 
-  async getAuditLogs(): Promise<AuditLogItem[]> {
-    const { data, error } = await supabase
+  async getAuditLogs(params?: {
+    entities?: string[];
+    actionSuffix?: 'created' | 'updated' | 'deleted';
+    limit?: number;
+  }): Promise<AuditLogItem[]> {
+    let q = supabase
       .from('audit_logs')
       .select('*, profiles(full_name)')
       .order('created_at', { ascending: false })
-      .limit(40);
+      .limit(params?.limit ?? 100);
+
+    if (params?.entities && params.entities.length > 0) {
+      q = q.in('entity', params.entities);
+    }
+    if (params?.actionSuffix) {
+      q = q.ilike('action', `%.${params.actionSuffix}`);
+    }
+
+    const { data, error } = await q;
     if (error) throw error;
     return (data ?? []) as AuditLogItem[];
   },

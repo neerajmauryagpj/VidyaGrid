@@ -10,6 +10,7 @@ import {
   CalendarCheck,
   Clock,
   Home,
+  LayoutGrid,
   Library,
   Megaphone,
   UserPlus,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react-native';
 import type { AppRole } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
+import { AdminModulesSidebar } from '@/components/AdminModulesSidebar';
 
 type TabIconKey =
   | 'home'
@@ -31,7 +33,8 @@ type TabIconKey =
   | 'reports'
   | 'notices'
   | 'admissions'
-  | 'library';
+  | 'library'
+  | 'modules';
 
 export interface FloatingTabItem {
   key: string;
@@ -87,6 +90,13 @@ function getTabsForRole(role: AppRole | null, homeRoute: string): FloatingTabIte
       ];
     case 'super_admin':
     case 'school_admin':
+      return [
+        { key: 'home', label: 'Home', route: homeRoute, matchPaths: ['/', '/admin'], icon: 'home' },
+        { key: 'staff', label: 'Staff', route: '/(shared)/staff', matchPaths: ['/staff'], icon: 'staff' },
+        { key: 'attendance', label: 'Attendance', route: '/(shared)/attendance', matchPaths: ['/attendance'], icon: 'attendance' },
+        { key: 'fees', label: 'Fees', route: '/(shared)/fees', matchPaths: ['/fees'], icon: 'fees' },
+        { key: 'modules', label: 'Modules', route: '__sidebar__', matchPaths: [], icon: 'modules' },
+      ];
     case 'principal':
     default:
       return [
@@ -125,17 +135,21 @@ function TabIcon({ kind, color, strokeWidth }: { kind: TabIconKey; color: string
       return <UserPlus {...props} />;
     case 'library':
       return <Library {...props} />;
+    case 'modules':
+      return <LayoutGrid {...props} />;
   }
 }
 
 /**
- * Floating pill-shaped bottom tab bar displaying the 4 most important
- * role-authorized routes with crisp rounded active pill indicators.
+ * Floating pill-shaped bottom tab bar displaying role-authorized routes
+ * (plus a Modules right-sidebar trigger for Admin roles).
  */
 export function FloatingBottomTabs() {
   const { activeRole, homeRoute, session, isLoading } = useAuth();
   const segments = useSegments() as string[];
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const isAdminRole = activeRole === 'super_admin' || activeRole === 'school_admin';
 
   const rootGroup = segments[0] ?? '';
   const childSegment = segments[1] ?? '';
@@ -153,102 +167,121 @@ export function FloatingBottomTabs() {
 
   const tabs = useMemo(() => getTabsForRole(activeRole, homeRoute), [activeRole, homeRoute]);
 
-  if (isLoading || !session || isAuthOrSplashRoute || keyboardOpen) {
+  if (isLoading || !session || isAuthOrSplashRoute) {
     return null;
   }
 
   const isTabActive = (tab: FloatingTabItem): boolean => {
+    if (tab.key === 'modules') {
+      return sidebarOpen;
+    }
     if (tab.key === 'home') {
-      return rootGroup !== '(shared)' && rootGroup !== '(auth)' && Boolean(rootGroup);
+      return !sidebarOpen && rootGroup !== '(shared)' && rootGroup !== '(auth)' && Boolean(rootGroup);
     }
     return (
+      !sidebarOpen &&
       rootGroup === '(shared)' &&
       tab.matchPaths.some((p) => p.replace(/^\//, '') === childSegment)
     );
   };
 
   const handlePress = (tab: FloatingTabItem) => {
+    if (tab.key === 'modules') {
+      setSidebarOpen(true);
+      return;
+    }
     if (isTabActive(tab)) return;
     router.navigate(tab.route as never);
   };
 
   return (
-    <SafeAreaView
-      edges={['bottom', 'left', 'right']}
-      style={{
-        width: '100%',
-        flexShrink: 0,
-        backgroundColor: '#FFFFFF',
-        borderTopWidth: 1,
-        borderTopColor: '#E2E8F0',
-      }}
-    >
-      <View
-        style={{
-          width: '100%',
-          paddingTop: 8,
-          paddingBottom: Platform.OS === 'web' ? 10 : 6,
-          paddingHorizontal: 14,
-          alignItems: 'center',
-        }}
-      >
-        <View
+    <>
+      {!keyboardOpen ? (
+        <SafeAreaView
+          edges={['bottom', 'left', 'right']}
           style={{
             width: '100%',
-            maxWidth: 460,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: '#F1F5F9',
-            borderRadius: 999,
-            borderWidth: 1,
-            borderColor: '#E2E8F0',
-            paddingHorizontal: 4,
-            paddingVertical: 4,
+            flexShrink: 0,
+            backgroundColor: '#FFFFFF',
+            borderTopWidth: 1,
+            borderTopColor: '#E2E8F0',
           }}
         >
-          {tabs.map((tab) => {
-            const active = isTabActive(tab);
-            return (
-              <TouchableOpacity
-                key={tab.key}
-                onPress={() => handlePress(tab)}
-                activeOpacity={0.82}
-                accessibilityRole="tab"
-                accessibilityLabel={tab.label}
-                accessibilityState={{ selected: active }}
-                style={{
-                  flex: 1,
-                  minHeight: 46,
-                  borderRadius: 999,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  paddingHorizontal: 6,
-                  paddingVertical: 6,
-                  backgroundColor: active ? '#002776' : 'transparent',
-                }}
-              >
-                <TabIcon
-                  kind={tab.icon}
-                  color={active ? '#FFFFFF' : '#64748B'}
-                  strokeWidth={active ? 2.3 : 1.9}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    marginTop: 2,
-                    fontSize: 10,
-                    fontWeight: active ? '700' : '600',
-                    color: active ? '#FFFFFF' : '#64748B',
-                  }}
-                >
-                  {tab.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
-    </SafeAreaView>
+          <View
+            style={{
+              width: '100%',
+              paddingTop: 8,
+              paddingBottom: Platform.OS === 'web' ? 10 : 6,
+              paddingHorizontal: 14,
+              alignItems: 'center',
+            }}
+          >
+            <View
+              style={{
+                width: '100%',
+                maxWidth: 460,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                backgroundColor: '#F1F5F9',
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: '#E2E8F0',
+                paddingHorizontal: 4,
+                paddingVertical: 4,
+              }}
+            >
+              {tabs.map((tab) => {
+                const active = isTabActive(tab);
+                return (
+                  <TouchableOpacity
+                    key={tab.key}
+                    onPress={() => handlePress(tab)}
+                    activeOpacity={0.82}
+                    accessibilityRole="tab"
+                    accessibilityLabel={tab.label}
+                    accessibilityState={{ selected: active }}
+                    style={{
+                      flex: 1,
+                      minHeight: 46,
+                      borderRadius: 999,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingHorizontal: 6,
+                      paddingVertical: 6,
+                      backgroundColor: active ? '#002776' : 'transparent',
+                    }}
+                  >
+                    <TabIcon
+                      kind={tab.icon}
+                      color={active ? '#FFFFFF' : '#64748B'}
+                      strokeWidth={active ? 2.3 : 1.9}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        marginTop: 2,
+                        fontSize: tabs.length > 4 ? 9.5 : 10,
+                        fontWeight: active ? '700' : '600',
+                        color: active ? '#FFFFFF' : '#64748B',
+                      }}
+                    >
+                      {tab.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </SafeAreaView>
+      ) : null}
+
+      {isAdminRole ? (
+        <AdminModulesSidebar
+          visible={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }

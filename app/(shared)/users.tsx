@@ -31,10 +31,11 @@ import {
   studentsService,
   usersService,
   type ManagedUserRow,
-  type PermissionOption,
   type RoleWithPermissions,
 } from '@/services/api';
 import { PersonSelectField, type PersonOption } from '@/components/PersonSelectField';
+import { RolePermissionEditorDrawer } from '@/components/RolePermissionEditorDrawer';
+import { UserPermissionEditorDrawer } from '@/components/UserPermissionEditorDrawer';
 import { provisionUserSchema } from '@/schemas';
 import { PERMISSIONS, ROLE_ACCENT_COLORS, type AppRole } from '@/constants';
 import { useAuth } from '@/providers/AuthProvider';
@@ -123,7 +124,17 @@ export default function UsersManagementScreen() {
   const permsQ = useQuery({
     queryKey: ['permissions-catalog'],
     queryFn: () => usersService.listPermissions(),
-    enabled: modal.type === 'overrides' && canManageOverrides,
+    enabled:
+      pageTab === 'roles' ||
+      modal.type === 'overrides' ||
+      modal.type === 'role_detail',
+  });
+
+  const overrideCountsQ = useQuery({
+    queryKey: ['user-override-counts'],
+    queryFn: () => usersService.getUserOverrideCounts(),
+    enabled: canManageOverrides,
+    staleTime: 0,
   });
 
   const staffLinkQ = useQuery({
@@ -183,6 +194,7 @@ export default function UsersManagementScreen() {
       qc.invalidateQueries({ queryKey: ['students-paged'] }),
       qc.invalidateQueries({ queryKey: ['students-linked-profiles'] }),
       qc.invalidateQueries({ queryKey: ['users-student-options'] }),
+      qc.invalidateQueries({ queryKey: ['user-override-counts'] }),
       affectedUserId
         ? qc.invalidateQueries({ queryKey: ['user-overrides', affectedUserId] })
         : Promise.resolve(),
@@ -370,42 +382,10 @@ export default function UsersManagementScreen() {
     },
   });
 
-  const overrideMut = useMutation({
-    mutationFn: async ({
-      userId,
-      perm,
-      next,
-    }: {
-      userId: string;
-      perm: PermissionOption;
-      next: 'allow' | 'deny' | 'inherit';
-    }) => {
-      setModalError(null);
-      if (next === 'inherit') {
-        await usersService.clearUserPermissionOverride(userId, perm.id);
-      } else {
-        await usersService.setUserPermissionOverride({
-          user_id: userId,
-          permission_id: perm.id,
-          effect: next,
-          reason: `Admin override (${next})`,
-        });
-      }
-      return userId;
-    },
-    onSuccess: async (userId) => {
-      await syncAfterMutation(userId);
-    },
-    onError: (e) => {
-      const msg = getErrorMessage(e);
-      setModalError(msg);
-      appToast.error(msg);
-    },
-  });
-
   const allUsers = usersQ.data ?? [];
   const allRoles = rolesQ.data ?? [];
   const assignableRoles = allRoles.filter((r) => isSuperAdmin || r.name !== 'super_admin');
+  const currentRoleName = currentProfile ? (allUsers.find((u) => u.id === currentProfile.id)?.user_roles?.[0]?.roles?.name ?? null) : null;
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -423,15 +403,12 @@ export default function UsersManagementScreen() {
 
   const activeCount = allUsers.filter((u) => u.is_active).length;
 
-  const groupedPermissions = useMemo(() => {
-    const groups = new Map<string, PermissionOption[]>();
-    for (const p of permsQ.data ?? []) {
-      const list = groups.get(p.module) ?? [];
-      list.push(p);
-      groups.set(p.module, list);
-    }
-    return Array.from(groups.entries());
-  }, [permsQ.data]);
+  const activeUserRole: RoleWithPermissions | null = useMemo(() => {
+    if (!activeUser) return null;
+    const roleId = activeUser.user_roles?.[0]?.roles?.id;
+    const roleName = activeUser.user_roles?.[0]?.roles?.name;
+    return allRoles.find((r) => (roleId && r.id === roleId) || (roleName && r.name === roleName)) ?? null;
+  }, [activeUser, allRoles]);
 
   return (
     <Screen edges={['bottom', 'left', 'right']}>
@@ -611,14 +588,33 @@ export default function UsersManagementScreen() {
                           ) : null}
 
                           <View className="mt-2.5 flex-row flex-wrap items-center justify-between gap-2">
-                            <View
-                              className="flex-row items-center rounded-full px-2.5 py-1"
-                              style={{ backgroundColor: `${accent}15` }}
-                            >
-                              <Shield size={12} color={accent} />
-                              <Text className="ml-1 text-xs font-bold" style={{ color: accent }}>
-                                {role?.display_name ?? 'No role'}
-                              </Text>
+                            <View className="flex-row flex-wrap items-center gap-1.5">
+                              <View
+                                className="flex-row items-center rounded-full px-2.5 py-1"
+                                style={{ backgroundColor: `${accent}15` }}
+                              >
+                                <Shield size={12} color={accent} />
+                                <Text className="ml-1 text-xs font-bold" style={{ color: accent }}>
+                                  {role?.display_name ?? 'No role'}
+                                </Text>
+                              </View>
+                              {(() => {
+                                const ov = overrideCountsQ.data?.[u.id];
+                                if (!ov || (ov.allow === 0 && ov.deny === 0)) return null;
+                                return (
+                                  <TouchableOpacity
+                                    onPress={() => openOverridesModal(u)}
+                                    className="flex-row items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5"
+                                  >
+                                    <KeyRound size={10} color="#B45309" />
+                                    <Text className="ml-1 text-[10px] font-bold text-amber-800">
+                                      {ov.allow > 0 ? `+${ov.allow}` : ''}
+                                      {ov.allow > 0 && ov.deny > 0 ? ' · ' : ''}
+                                      {ov.deny > 0 ? `${ov.deny} deny` : ''}
+                                    </Text>
+                                  </TouchableOpacity>
+                                );
+                              })()}
                             </View>
 
                             {/* Direct Action Toolbar */}
@@ -648,6 +644,7 @@ export default function UsersManagementScreen() {
                                   className="flex-row items-center rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5"
                                 >
                                   <KeyRound size={14} color="#B45309" />
+                                  <Text className="ml-1 text-[11px] font-semibold text-amber-800">Perms</Text>
                                 </TouchableOpacity>
                               ) : null}
 
@@ -679,44 +676,108 @@ export default function UsersManagementScreen() {
               ) : null}
             </>
           ) : (
-            /* Roles & Permissions Matrix Tab */
+            /* Roles & Permissions Setup Tab */
             rolesQ.isLoading ? (
               <LoadingState message="Loading roles..." />
             ) : rolesQ.error ? (
               <ErrorState message={getErrorMessage(rolesQ.error)} onRetry={() => void rolesQ.refetch()} />
             ) : (
-              allRoles.map((r) => {
-                const accent = ROLE_ACCENT_COLORS[r.name as AppRole] ?? '#002776';
-                const memberCount = allUsers.filter(
-                  (u) => u.user_roles?.[0]?.roles?.name === r.name
-                ).length;
-                return (
-                  <TouchableOpacity
-                    key={r.id}
-                    activeOpacity={0.8}
-                    onPress={() => setModal({ type: 'role_detail', roleId: r.id })}
-                  >
-                    <Card className="mb-3 overflow-hidden p-4">
-                      <View
-                        className="absolute bottom-0 left-0 top-0 w-1.5"
-                        style={{ backgroundColor: accent }}
-                      />
-                      <View className="flex-row items-center justify-between pl-2">
-                        <View className="flex-1 pr-3">
-                          <Text className="text-sm font-bold text-slate-900">{r.display_name}</Text>
-                          <Text className="mt-0.5 text-xs text-slate-500">{r.description}</Text>
+              <>
+                <View className="mb-3 rounded-2xl border border-indigo-100 bg-[#F4F9FF] p-3.5">
+                  <View className="flex-row items-center gap-2">
+                    <ShieldCheck size={16} color="#002776" />
+                    <Text className="text-xs font-extrabold text-[#002776]">
+                      Role & Permission Precedence
+                    </Text>
+                  </View>
+                  <Text className="mt-1 text-[11px] text-slate-600">
+                    Tap any role below to grant, deny, or clear permissions. Rules evaluate as:{' '}
+                    <Text className="font-bold text-slate-800">
+                      User DENY → Role DENY → User ALLOW → Role ALLOW
+                    </Text>
+                  </Text>
+                </View>
+
+                {allRoles.map((r) => {
+                  const accent = ROLE_ACCENT_COLORS[r.name as AppRole] ?? '#002776';
+                  const memberCount = allUsers.filter(
+                    (u) => u.user_roles?.[0]?.roles?.name === r.name
+                  ).length;
+                  const deniedCount = Object.values(r.permission_effects ?? {}).filter(
+                    (e) => e === 'deny'
+                  ).length;
+                  const totalCatalog = (permsQ.data ?? []).length;
+                  const isLockedSuper = r.name === 'super_admin' && !isSuperAdmin;
+
+                  return (
+                    <TouchableOpacity
+                      key={r.id}
+                      activeOpacity={0.82}
+                      onPress={() => setModal({ type: 'role_detail', roleId: r.id })}
+                    >
+                      <Card className="mb-3 overflow-hidden p-4">
+                        <View
+                          className="absolute bottom-0 left-0 top-0 w-1.5"
+                          style={{ backgroundColor: accent }}
+                        />
+                        <View className="pl-2">
+                          <View className="flex-row items-start justify-between gap-2">
+                            <View className="flex-1">
+                              <View className="flex-row flex-wrap items-center gap-1.5">
+                                <Text className="text-sm font-extrabold text-slate-900">
+                                  {r.display_name}
+                                </Text>
+                                {isLockedSuper ? (
+                                  <Badge label="Super Admin Only" tone="warning" />
+                                ) : null}
+                              </View>
+                              {r.description ? (
+                                <Text className="mt-0.5 text-xs text-slate-500">
+                                  {r.description}
+                                </Text>
+                              ) : null}
+                            </View>
+                            <Badge
+                              label={`${memberCount} user${memberCount === 1 ? '' : 's'}`}
+                              tone="brand"
+                            />
+                          </View>
+
+                          <View className="mt-3 flex-row flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                            <View className="flex-row flex-wrap items-center gap-1.5">
+                              <View className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5">
+                                <Text className="text-[10.5px] font-bold text-emerald-700">
+                                  {r.permission_codes.length}
+                                  {totalCatalog > 0 ? `/${totalCatalog}` : ''} allowed
+                                </Text>
+                              </View>
+                              {deniedCount > 0 ? (
+                                <View className="rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5">
+                                  <Text className="text-[10.5px] font-bold text-red-700">
+                                    {deniedCount} denied
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </View>
+
+                            <View
+                              className="flex-row items-center rounded-lg border px-2.5 py-1"
+                              style={{ borderColor: `${accent}44`, backgroundColor: `${accent}10` }}
+                            >
+                              <KeyRound size={12} color={accent} />
+                              <Text className="ml-1 text-[11px] font-bold" style={{ color: accent }}>
+                                {canManageOverrides && !isLockedSuper
+                                  ? 'Edit Permissions'
+                                  : 'View Permissions'}
+                              </Text>
+                            </View>
+                          </View>
                         </View>
-                        <View className="items-end gap-1">
-                          <Badge label={`${memberCount} user${memberCount === 1 ? '' : 's'}`} tone="brand" />
-                          <Text className="text-[11px] font-semibold text-slate-500">
-                            {r.permission_codes.length} perms →
-                          </Text>
-                        </View>
-                      </View>
-                    </Card>
-                  </TouchableOpacity>
-                );
-              })
+                      </Card>
+                    </TouchableOpacity>
+                  );
+                })}
+              </>
             )
           )}
         </View>
@@ -980,84 +1041,29 @@ export default function UsersManagementScreen() {
           ) : null}
         </BottomDrawer>
 
-        {/* PERMISSION OVERRIDES DRAWER */}
-        <BottomDrawer
-          visible={modal.type === 'overrides' && Boolean(activeUser)}
-          title="Permission Overrides"
-          subtitle={activeUser ? `${activeUser.full_name} · Explicit DENY always beats role grants` : ''}
-          error={modalError}
+        {/* USER PERMISSION OVERRIDES EDITOR DRAWER */}
+        <UserPermissionEditorDrawer
+          user={modal.type === 'overrides' ? activeUser : null}
+          userRole={activeUserRole}
+          permissions={permsQ.data ?? []}
+          overrides={overridesQ.data ?? []}
+          isLoading={permsQ.isLoading || overridesQ.isLoading}
+          isCurrentUser={Boolean(activeUser && activeUser.id === currentProfile?.id)}
+          onRefreshAccess={refreshAccess}
           onClose={() => setModal({ type: 'none' })}
-        >
-          {activeUser ? (
-            permsQ.isLoading || overridesQ.isLoading ? (
-              <LoadingState message="Loading permissions..." />
-            ) : (
-              groupedPermissions.map(([moduleName, perms]) => (
-                <View key={moduleName} className="mb-4">
-                  <Text className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                    {moduleName}
-                  </Text>
-                  <View className="gap-2">
-                    {perms.map((perm) => {
-                      const current = (overridesQ.data ?? []).find((o) => o.permission_id === perm.id)?.effect ?? 'inherit';
-                      return (
-                        <View key={perm.id} className="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
-                          <Text className="text-xs font-bold text-slate-900">{perm.code}</Text>
-                          <Text className="mb-2 text-[11px] text-slate-500">{perm.description}</Text>
-                          <View className="flex-row gap-2">
-                            {(['inherit', 'allow', 'deny'] as const).map((opt) => {
-                              const active = current === opt;
-                              const cls =
-                                opt === 'deny' && active
-                                  ? 'border-red-600 bg-red-600'
-                                  : opt === 'allow' && active
-                                  ? 'border-emerald-600 bg-emerald-600'
-                                  : active
-                                  ? 'border-slate-800 bg-slate-800'
-                                  : 'border-slate-300 bg-white';
-                              return (
-                                <TouchableOpacity
-                                  key={opt}
-                                  onPress={() => overrideMut.mutate({ userId: activeUser.id, perm, next: opt })}
-                                  className={`flex-1 items-center rounded-lg border py-1.5 ${cls}`}
-                                >
-                                  <Text className={`text-[11px] font-bold capitalize ${active ? 'text-white' : 'text-slate-600'}`}>
-                                    {opt}
-                                  </Text>
-                                </TouchableOpacity>
-                              );
-                            })}
-                          </View>
-                        </View>
-                      );
-                    })}
-                  </View>
-                </View>
-              ))
-            )
-          ) : null}
-        </BottomDrawer>
+        />
 
-        {/* ROLE DETAIL PERMISSIONS DRAWER */}
-        <BottomDrawer
-          visible={modal.type === 'role_detail' && Boolean(activeRoleDetail)}
-          title={activeRoleDetail?.display_name ?? 'Role Permissions'}
-          subtitle={activeRoleDetail?.description ?? undefined}
+        {/* ROLE PERMISSIONS EDITOR DRAWER */}
+        <RolePermissionEditorDrawer
+          role={modal.type === 'role_detail' ? activeRoleDetail : null}
+          permissions={permsQ.data ?? []}
+          isLoading={permsQ.isLoading}
+          canEdit={canManageOverrides}
+          isSuperAdmin={isSuperAdmin}
+          isCurrentUserRole={Boolean(activeRoleDetail && activeRoleDetail.name === currentRoleName)}
+          onRefreshAccess={refreshAccess}
           onClose={() => setModal({ type: 'none' })}
-        >
-          {activeRoleDetail ? (
-            <>
-              <Text className="mb-2 text-xs font-bold text-slate-700">
-                Granted Permissions ({activeRoleDetail.permission_codes.length})
-              </Text>
-              <View className="flex-row flex-wrap gap-1.5">
-                {activeRoleDetail.permission_codes.map((code) => (
-                  <Badge key={code} label={code} tone="brand" />
-                ))}
-              </View>
-            </>
-          ) : null}
-        </BottomDrawer>
+        />
 
         {/* DELETE CONFIRMATION */}
         <ConfirmDialog
